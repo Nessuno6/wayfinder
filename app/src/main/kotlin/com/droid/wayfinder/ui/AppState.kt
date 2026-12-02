@@ -97,6 +97,13 @@ sealed interface Dialog {
     data class TextEditor(val path: String, val readOnly: Boolean = false) : Dialog
     /** Disk usage / Storage Analyzer (`Ctrl+Shift+U`). */
     data class StorageAnalyzer(val rootPath: String) : Dialog
+    /** In-app GitHub Releases updater dialog (`Nessuno6/wayfinder`). */
+    data class GitHubUpdate(
+        val release: com.droid.wayfinder.data.GitHubReleaseInfo,
+        val downloading: Boolean = false,
+        val progress: Float = 0f,
+        val error: String? = null,
+    ) : Dialog
 }
 
 sealed interface UiEvent {

@@ -270,6 +270,9 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
         com.droid.wayfinder.data.CacheJanitor.registerSession(vmSessionId)
         SharedUi.init(app)
         refreshPrivilegedAccess(probeRoot = false)
+        if (!secondaryWindow && picker == null) {
+            checkForGitHubUpdates(silent = true)
+        }
         // Downloaded network files / extracted archive entries may be sensitive: don't keep them around forever.
         viewModelScope.launch(Dispatchers.IO) { cleanCaches() }
         syncPersistedSafMounts()
@@ -6124,6 +6127,43 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
     fun setMillerLeafGrid(grid: Boolean) {
         settings.millerLeafGrid = grid
         _state.update { it.copy(millerLeafGrid = grid) }
+    }
+
+    fun checkForGitHubUpdates(silent: Boolean = false) {
+        if (!silent) toast("Checking GitHub for updates…")
+        viewModelScope.launch(Dispatchers.IO) {
+            com.droid.wayfinder.data.GitHubUpdater.checkLatest(app).fold(
+                onSuccess = { rel ->
+                    if (rel.isNewer || !silent) {
+                        showDialog(Dialog.GitHubUpdate(release = rel))
+                    }
+                },
+                onFailure = { e ->
+                    if (!silent) toast("Update check failed: ${e.message ?: "network error"}")
+                },
+            )
+        }
+    }
+
+    fun downloadAndInstallUpdate(release: com.droid.wayfinder.data.GitHubReleaseInfo) {
+        showDialog(Dialog.GitHubUpdate(release = release, downloading = true, progress = 0f))
+        viewModelScope.launch(Dispatchers.IO) {
+            com.droid.wayfinder.data.GitHubUpdater.downloadApk(app, release) { done, total ->
+                val frac = if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                _state.update { s ->
+                    val d = s.dialog as? Dialog.GitHubUpdate ?: return@update s
+                    s.copy(dialog = d.copy(downloading = true, progress = frac))
+                }
+            }.fold(
+                onSuccess = { apkFile ->
+                    showDialog(null)
+                    emit(UiEvent.OpenFile(apkFile.path, chooser = false))
+                },
+                onFailure = { e ->
+                    showDialog(Dialog.GitHubUpdate(release = release, downloading = false, error = e.message ?: "Download failed"))
+                },
+            )
+        }
     }
 }
 

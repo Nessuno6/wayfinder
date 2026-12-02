@@ -12,4 +12,5 @@
     <cache-path name="remote" path="remote-open/" />
     <cache-path name="zip" path="zip-open/" />
     <cache-path name="picker" path="picker/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

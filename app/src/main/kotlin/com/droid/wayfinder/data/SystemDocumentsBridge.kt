@@ -443,6 +443,10 @@ object SystemDocumentsBridge {
                 }
             }.onFailure { e ->
                 Log.d(TAG, "Cannot query roots for $auth: ${e.message}")
+                val isTargetPrivAuth = isPhoneAuthority(auth) ||
+                    auth == GoogleDriveManager.DOCS_AUTHORITY ||
+                    GooglebookEcosystem.isLinuxAuthority(auth)
+                if (!isTargetPrivAuth) continue
                 // Fallback via Shizuku / Root (`content query`) for MANAGE_DOCUMENTS-protected providers (e.g. Cross-Device Phone).
                 val privRows = queryContentViaPrivileged(rootsUri).orEmpty()
                 for (row in privRows) {

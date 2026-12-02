@@ -165,6 +165,60 @@ fun Dialogs(vm: BrowserViewModel, s: AppState) {
             onRevealFile = { vm.showInEnclosingFolder(it) },
             onDismiss = vm::dismissDialog,
         )
+        is Dialog.GitHubUpdate -> AlertDialog(
+            onDismissRequest = { if (!d.downloading) vm.dismissDialog() },
+            shape = com.droid.wayfinder.ui.theme.OneUiShapes.Panel,
+            containerColor = com.droid.wayfinder.ui.theme.OneUi.colors.surface,
+            title = {
+                Text(
+                    if (d.release.isNewer) "Update available: ${d.release.title}" else "Up to date (${d.release.tag})",
+                    style = com.droid.wayfinder.ui.theme.OneUi.type.subpageTitle,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "${d.release.apkName} • ${com.droid.wayfinder.data.formatSize(d.release.apkSizeBytes)}",
+                        style = com.droid.wayfinder.ui.theme.OneUi.type.caption,
+                        color = com.droid.wayfinder.ui.theme.OneUi.colors.accent,
+                    )
+                    if (d.release.notes.isNotBlank()) {
+                        Text(
+                            d.release.notes.take(600),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = com.droid.wayfinder.ui.theme.OneUi.colors.onSurfaceVariant,
+                            modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                        )
+                    }
+                    if (d.downloading) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { d.progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "Downloading… ${(d.progress * 100).toInt()}%",
+                            style = com.droid.wayfinder.ui.theme.OneUi.type.caption,
+                            color = com.droid.wayfinder.ui.theme.OneUi.colors.onSurfaceVariant,
+                        )
+                    }
+                    d.error?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = com.droid.wayfinder.ui.theme.OneUi.colors.negative)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { vm.downloadAndInstallUpdate(d.release) },
+                    enabled = !d.downloading,
+                    shape = com.droid.wayfinder.ui.theme.OneUiShapes.Capsule,
+                ) {
+                    Text(if (d.release.isNewer) "Download & Install" else "Reinstall Latest")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissDialog, enabled = !d.downloading) { Text("Close") }
+            },
+        )
     }
 }
 

@@ -8,6 +8,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -391,9 +393,11 @@ fun PowerToolsSettingsSection(vm: BrowserViewModel, s: AppState) {
                     onCheckedChange = vm::setTerminalDefaultPrivileged,
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilledTonalButton(
                         onClick = { vm.closeSettings(); vm.toggleTerminal() },
@@ -418,6 +422,12 @@ fun PowerToolsSettingsSection(vm: BrowserViewModel, s: AppState) {
                         Icon(Icons.Outlined.DeleteSweep, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Clear Cache")
+                    }
+                    FilledTonalButton(
+                        onClick = { vm.checkForGitHubUpdates(silent = false) },
+                        shape = OneUiShapes.Capsule,
+                    ) {
+                        Text("Check Updates")
                     }
                 }
             }

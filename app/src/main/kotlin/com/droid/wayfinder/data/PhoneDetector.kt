@@ -260,14 +260,16 @@ object PhoneDetector {
         val l = labelOrPath.lowercase()
         if (l.contains("headphone") || l.contains("microphone") || l.contains("earphone") ||
             l.contains("speakerphone") || l.contains("lan") || l.contains("ethernet") ||
-            l.contains("hub") || l.contains("dock") || l.contains("hid")
+            l.contains("hub") || l.contains("dock") || l.contains("hid") ||
+            l.contains("buds") || l.contains("watch") || l.contains("tab ") || l.endsWith("tab")
         ) {
             return false
         }
         return l.contains("phone") || l.contains("mtp") || l.contains("quickaccess") ||
             l.contains("pixel") || l.contains("galaxy") || l.contains("xperia") ||
             l.contains("oneplus") || l.contains("xiaomi") || l.contains("huawei") ||
-            l.contains("motorola") || l.contains("iphone")
+            l.contains("motorola") || l.contains("iphone") || l.contains("ultra") ||
+            l.contains("s25") || l.contains("s24") || l.contains("s23") || l.contains("fold") || l.contains("flip")
     }
 
     /**
@@ -420,6 +422,13 @@ object PhoneDetector {
                     }
                     if (cachedName.isNotBlank()) return cachedName
                 }
+            }
+            // Bonded Samsung Continuity / Cross-Device phones (e.g. Galaxy S25 Ultra) pair via BLE/MCF without classic A2DP/HFP ACL.
+            adapter.bondedDevices.orEmpty().firstOrNull { dev ->
+                val n = dev.name.orEmpty()
+                n.isNotBlank() && (isPhoneBluetoothDevice(dev.bluetoothClass) || isPhoneMount(n))
+            }?.let { dev ->
+                return dev.name
             }
             null
         }.getOrNull()

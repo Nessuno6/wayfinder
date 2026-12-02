@@ -160,6 +160,7 @@ fun paletteCommands(
         add(c("Toggle Terminal Drawer", "Open or close embedded local/SSH terminal", "Ctrl+`", Icons.Outlined.Terminal) { vm.toggleTerminal() })
         add(c("Edit in Text Editor", "Open selected file in built-in text & code editor", "Ctrl+E", Icons.Outlined.Edit) { vm.openTextEditor() })
         add(c("Storage Analyzer", "Inspect folder sizes, categories, and largest files", "Ctrl+Shift+U", Icons.Outlined.PieChart) { vm.openStorageAnalyzer() })
+        add(c("Check for GitHub Updates", "Check Nessuno6/wayfinder releases and download APK", null, Icons.Outlined.Refresh) { vm.checkForGitHubUpdates(silent = false) })
         add(
             c(
                 "Privileged Access (${s.privilegedBackend.label})",

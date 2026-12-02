@@ -110,7 +110,10 @@ import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Preview
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.Web
@@ -154,6 +157,17 @@ fun paletteCommands(
     fun c(name: String, desc: String, shortcut: String?, icon: ImageVector, action: () -> Unit) = PaletteItem(name, desc, shortcut, icon, action)
     return buildList {
         add(c(vm.str(R.string.palette_new_tab), vm.str(R.string.palette_new_tab_desc), "Ctrl+T", Icons.Outlined.Tab) { vm.newTab() })
+        add(c("Toggle Terminal Drawer", "Open or close embedded local/SSH terminal", "Ctrl+`", Icons.Outlined.Terminal) { vm.toggleTerminal() })
+        add(c("Edit in Text Editor", "Open selected file in built-in text & code editor", "Ctrl+E", Icons.Outlined.Edit) { vm.openTextEditor() })
+        add(c("Storage Analyzer", "Inspect folder sizes, categories, and largest files", "Ctrl+Shift+U", Icons.Outlined.PieChart) { vm.openStorageAnalyzer() })
+        add(
+            c(
+                "Privileged Access (${s.privilegedBackend.label})",
+                "Request Shizuku or detect Root (su) for /Android/data & system files",
+                null,
+                Icons.Outlined.Shield,
+            ) { vm.requestShizukuOrRoot() },
+        )
         add(c(vm.str(R.string.action_duplicate_tab), vm.str(R.string.palette_duplicate_tab_desc), null, Icons.Outlined.CopyAll) { vm.duplicateTab(s.activeId) })
         add(c(vm.str(R.string.action_close_tab), vm.str(R.string.palette_close_tab_desc), "Ctrl+W", Icons.Outlined.Tab) { vm.closeTab(tab.id) })
         if (s.tabs.size > 1) {

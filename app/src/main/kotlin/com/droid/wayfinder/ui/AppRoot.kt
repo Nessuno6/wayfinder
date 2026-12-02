@@ -117,7 +117,17 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import com.droid.wayfinder.ui.theme.LocalOneUiHazeState
+import com.droid.wayfinder.ui.theme.OneUi
+import com.droid.wayfinder.ui.theme.OneUiDimens
+import com.droid.wayfinder.ui.theme.OneUiShapes
+import com.droid.wayfinder.ui.theme.RecoilKind
+import com.droid.wayfinder.ui.theme.oneUiGlass
+import com.droid.wayfinder.ui.theme.recoilClickable
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -826,6 +836,9 @@ fun AppRoot(vm: BrowserViewModel) {
                 k == Key.R && shift -> { vm.requestBatchRename(); return true }
                 k == Key.R -> { vm.refresh(); return true }
                 k == Key.Backslash -> { if (isCompactViewport) vm.toggleCompactSidebar() else vm.toggleSidebar(); return true }
+                k == Key.Grave -> { vm.toggleTerminal(); return true }
+                k == Key.E && !shift -> { vm.openTextEditor(); return true }
+                k == Key.U && shift -> { vm.openStorageAnalyzer(); return true }
                 k == Key.B -> {
                     val targets = tab.selectedEntries(st.showHidden).filter { !it.isServer && !it.isShare && !FsPath.isZip(it.path) }.map { it.path }
                     if (targets.isNotEmpty()) vm.togglePins(targets) else vm.togglePin(tab.path)
@@ -992,21 +1005,63 @@ fun AppRoot(vm: BrowserViewModel) {
                     val touchLongPressSelectsOnly = compact && !hasDesktopCaption
                     LaunchedEffect(showSidebar) { if (!showSidebar) sidebarZoneFocused = false }
                     LaunchedEffect(showPreview) { if (!showPreview) previewZoneFocused = false }
-                    CompositionLocalProvider(LocalTouchLongPressSelectsOnly provides touchLongPressSelectsOnly) {
-                    Row(Modifier.fillMaxSize().padding(end = 8.dp, bottom = 8.dp)) {
+                    val hazeState = rememberHazeState()
+                    CompositionLocalProvider(
+                        LocalTouchLongPressSelectsOnly provides touchLongPressSelectsOnly,
+                        LocalOneUiHazeState provides hazeState,
+                    ) {
+                    Box(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxSize().hazeSource(hazeState).padding(end = OneUiDimens.PageMargin, bottom = OneUiDimens.PageMargin)) {
                         if (showSidebar) {
                             Box(Modifier.onFocusChanged { sidebarZoneFocused = it.hasFocus }) {
                                 Sidebar(vm, s, Modifier.width(s.sidebarWidth.dp).fillMaxSize())
                             }
                             SidebarHandle(s.sidebarWidth) { vm.setSidebarWidth(it) }
-                        } else Box(Modifier.width(8.dp))
-                        ContentCard(vm, s, Modifier.weight(1f).fillMaxSize().onFocusChanged { contentZoneFocused = it.hasFocus })
+                        } else Box(Modifier.width(OneUiDimens.PageMargin))
+                        Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ContentCard(vm, s, Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentZoneFocused = it.hasFocus })
+                            if (s.terminal.open) {
+                                TerminalDrawer(
+                                    state = s.terminal,
+                                    privilegedAvailable = s.privilegedBackend != com.droid.wayfinder.data.PrivilegedBackend.None,
+                                    privilegedLabel = s.privilegedBackend.label,
+                                    onRun = vm::runTerminalCommand,
+                                    onCancel = vm::cancelTerminalCommand,
+                                    onClear = vm::clearTerminal,
+                                    onToggleExpand = vm::toggleTerminalExpand,
+                                    onTogglePrivileged = vm::toggleTerminalPrivileged,
+                                    onClose = vm::closeTerminal,
+                                    onFocusChange = vm::setTextFocus,
+                                )
+                            }
+                        }
                         if (showPreview) {
-                            Box(Modifier.width(8.dp))
+                            Box(Modifier.width(OneUiDimens.PageMargin))
                             Box(Modifier.onFocusChanged { previewZoneFocused = it.hasFocus }) {
                                 PreviewPane(vm, s, Modifier.width(300.dp).fillMaxSize())
                             }
                         }
+                    }
+                    // One UI 9 floating frosted-glass action pill (Rule 1, 3, 6, 8, 9, 10)
+                    if (!s.terminal.open && s.picker == null) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 22.dp, bottom = 46.dp)
+                                .oneUiGlass(hazeState = hazeState, shape = OneUiShapes.Capsule)
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OneUiPillAction(R.drawable.ic_oneui_utilities, "Terminal (Ctrl+`)") { vm.toggleTerminal() }
+                            OneUiPillAction(R.drawable.ic_oneui_storage, "Storage Analyzer (Ctrl+Shift+U)") { vm.openStorageAnalyzer() }
+                            OneUiPillAction(R.drawable.ic_oneui_connections, "Connect Server / SFTP (Ctrl+Shift+K)") { vm.showConnectDialog() }
+                            OneUiPillAction(
+                                R.drawable.ic_oneui_shield,
+                                "Privileged Access (${s.privilegedBackend.label})",
+                                active = s.privilegedBackend != com.droid.wayfinder.data.PrivilegedBackend.None,
+                            ) { vm.requestShizukuOrRoot() }
+                        }
+                    }
                     }
                     }
                 }
@@ -1046,10 +1101,10 @@ fun AppRoot(vm: BrowserViewModel) {
             ) { data ->
                 val hasAction = data.visuals.actionLabel != null
                 Surface(
-                    shape = SnackbarDefaults.shape,
-                    color = SnackbarDefaults.color,
-                    contentColor = SnackbarDefaults.contentColor,
-                    shadowElevation = 6.dp,
+                    shape = OneUiShapes.Capsule,
+                    color = OneUi.colors.toast,
+                    contentColor = OneUi.colors.onToast,
+                    shadowElevation = OneUiDimens.ElevationMd,
                     modifier = Modifier.widthIn(max = 420.dp),
                 ) {
                     Row(
@@ -1883,4 +1938,27 @@ private fun shareFiles(
         }
         android.widget.Toast.makeText(ctx, "These files can't be shared from this location", android.widget.Toast.LENGTH_SHORT).show()
     } catch (_: ActivityNotFoundException) {}
+}
+
+@Composable
+private fun OneUiPillAction(
+    iconRes: Int,
+    contentDescription: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = OneUi.colors
+    Box(
+        modifier = Modifier
+            .size(OneUiDimens.ActionSlot)
+            .recoilClickable(kind = RecoilKind.Button, shape = OneUiShapes.Capsule, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            modifier = Modifier.size(20.dp),
+            tint = if (active) c.accent else c.onSurface,
+        )
+    }
 }

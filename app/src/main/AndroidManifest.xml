@@ -129,6 +129,9 @@
                 <data android:mimeType="application/x-tar" />
                 <data android:mimeType="application/x-gtar" />
                 <data android:mimeType="application/x-gtar-compressed" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/vnd.rar" />
+                <data android:mimeType="application/x-rar-compressed" />
             </intent-filter>
         </activity>
 
@@ -160,6 +163,25 @@
         </activity-alias>
 
         <activity
+            android:name=".QuickLookActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:launchMode="standard"
+            android:documentLaunchMode="always"
+            android:theme="@style/Theme.Wayfinder"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|layoutDirection">
+            <layout
+                android:gravity="center"
+                android:defaultWidth="860dp"
+                android:defaultHeight="680dp"
+                android:minWidth="400dp"
+                android:minHeight="320dp" />
+            <property
+                android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
+                android:value="true" />
+        </activity>
+
+        <activity
             android:name=".DropboxOAuthCallbackActivity"
             android:exported="true"
             android:launchMode="singleTask"
@@ -185,6 +207,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 
 </manifest>

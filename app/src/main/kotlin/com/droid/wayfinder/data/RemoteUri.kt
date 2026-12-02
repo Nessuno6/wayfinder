@@ -8,6 +8,7 @@ import java.net.URLDecoder
 /** Network protocols offered by "Connect to Server". [scheme] is the prefix of paths on that protocol. */
 enum class Protocol(val scheme: String, val label: String, val defaultPort: Int) {
     SMB("smb", "SMB2/3", 445),
+    SFTP("sftp", "SFTP", 22),
     DAV("dav", "WebDAV", 80),
     DAVS("davs", "WebDAVS", 443),
     FTP("ftp", "FTP", 21),
@@ -15,10 +16,12 @@ enum class Protocol(val scheme: String, val label: String, val defaultPort: Int)
 
     val isWebDav get() = this == DAV || this == DAVS
     val isFtp get() = this == FTP || this == FTPS
+    val isSftp get() = this == SFTP
 
     companion object {
         fun fromScheme(s: String): Protocol? = when (s.lowercase()) {
             "smb", "cifs" -> SMB
+            "sftp", "ssh" -> SFTP
             "dav", "webdav", "http" -> DAV
             "davs", "webdavs", "https" -> DAVS
             "ftp" -> FTP

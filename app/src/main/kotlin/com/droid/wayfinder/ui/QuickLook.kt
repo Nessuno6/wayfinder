@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -152,6 +153,8 @@ fun QuickLook(vm: BrowserViewModel, s: AppState) {
 @Composable
 private fun Header(vm: BrowserViewModel, e: FileEntry) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val canPopOut = !e.isDir && FsPath.isLocalFile(e.path)
     val focusCoord = LocalFocusCoordinator.current
     val firstReq = remember { FocusRequester() }
     val lastReq = remember { FocusRequester() }
@@ -205,6 +208,19 @@ private fun Header(vm: BrowserViewModel, e: FileEntry) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowForward, nextDesc)
                         }
                     }
+                    if (canPopOut) {
+                        ActionTooltip("Open in freeform window") {
+                            IconButton(
+                                {
+                                    vm.closeQuickLook()
+                                    com.droid.wayfinder.QuickLookActivity.launchFreeform(ctx, e.path)
+                                },
+                                Modifier.size(48.dp).focusRing(CircleShape),
+                            ) {
+                                Icon(Icons.Outlined.PictureInPictureAlt, "Open in freeform window")
+                            }
+                        }
+                    }
                     FilledTonalButton(
                         { vm.closeQuickLook(); vm.openSelection() },
                         Modifier.padding(start = 4.dp, end = 4.dp).sizeIn(minWidth = 48.dp, minHeight = 48.dp).focusRequester(lastReq).focusRing(RoundedCornerShape(20.dp)),
@@ -228,6 +244,19 @@ private fun Header(vm: BrowserViewModel, e: FileEntry) {
                 ActionTooltip(nextTooltip) {
                     IconButton({ vm.quickLookMove(1) }, Modifier.size(48.dp).focusRing(CircleShape)) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowForward, nextDesc)
+                    }
+                }
+                if (canPopOut) {
+                    ActionTooltip("Open in freeform window") {
+                        IconButton(
+                            {
+                                vm.closeQuickLook()
+                                com.droid.wayfinder.QuickLookActivity.launchFreeform(ctx, e.path)
+                            },
+                            Modifier.size(48.dp).focusRing(CircleShape),
+                        ) {
+                            Icon(Icons.Outlined.PictureInPictureAlt, "Open in freeform window")
+                        }
                     }
                 }
                 FilledTonalButton(
@@ -294,7 +323,7 @@ private fun Body(vm: BrowserViewModel, e: FileEntry) {
                 e.kind == FileKind.Pdf -> PdfPreview(e)
                 e.kind == FileKind.Audio -> AudioPlayerPreview(vm, e, localUri)
                 e.kind == FileKind.Text || e.kind == FileKind.Code || ext in TEXT_EXTS -> TextPreview(e)
-                ext == "zip" || ext == "tar" || ext == "tgz" || e.name.endsWith(".tar.gz", true) -> ZipPreview(e)
+                ext == "zip" || ext == "tar" || ext == "tgz" || ext == "7z" || ext == "rar" || e.name.endsWith(".tar.gz", true) -> ZipPreview(e)
                 else -> BinaryPreview(e)
             }
         }

@@ -122,6 +122,16 @@ dependencies {
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
   implementation("commons-net:commons-net:3.13.0")
   implementation("org.apache.commons:commons-compress:1.27.1")
+  // SFTP / SSH client (pure Java, modern Ed25519/ECDSA/RSA) for SFTP mounts and SSH terminal drawer.
+  implementation("com.github.mwiede:jsch:0.2.21")
+  // Expanded archive formats: .7z (LZMA/LZMA2 via commons-compress + xz) and .rar (pure Java junrar).
+  implementation("org.tukaani:xz:1.10")
+  implementation("com.github.junrar:junrar:7.5.5")
+  // Shizuku privileged access (for /Android/data, /Android/obb, and system files without root).
+  implementation("dev.rikka.shizuku:api:13.1.5")
+  implementation("dev.rikka.shizuku:provider:13.1.5")
+  // One UI 9 in-app backdrop glass & progressive edge veils (compatible with compileSdk 36 / AGP 9.0.1).
+  implementation("dev.chrisbanes.haze:haze:1.6.10")
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

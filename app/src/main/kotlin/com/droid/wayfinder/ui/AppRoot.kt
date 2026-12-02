@@ -1067,17 +1067,14 @@ fun AppRoot(vm: BrowserViewModel) {
                     val touchLongPressSelectsOnly = compact && !hasDesktopCaption
                     LaunchedEffect(showSidebar) { if (!showSidebar) sidebarZoneFocused = false }
                     LaunchedEffect(showPreview) { if (!showPreview) previewZoneFocused = false }
-                    val hazeState = rememberHazeState()
-                    val showFloatingGlassPill = s.showFloatingPill && !s.terminal.open && s.picker == null
                     CompositionLocalProvider(
                         LocalTouchLongPressSelectsOnly provides touchLongPressSelectsOnly,
-                        LocalOneUiHazeState provides if (showFloatingGlassPill) hazeState else null,
+                        LocalOneUiHazeState provides null,
                     ) {
                     Box(Modifier.fillMaxSize()) {
                     Row(
                         Modifier
                             .fillMaxSize()
-                            .then(if (showFloatingGlassPill) Modifier.hazeSource(hazeState) else Modifier)
                             .padding(end = OneUiDimens.PageMargin, bottom = OneUiDimens.PageMargin),
                     ) {
                         if (showSidebar) {
@@ -1110,13 +1107,13 @@ fun AppRoot(vm: BrowserViewModel) {
                             }
                         }
                     }
-                    // One UI 9 floating frosted-glass action pill (Rule 1, 3, 6, 8, 9, 10)
+                    // One UI 9 floating frosted-glass action pill (lightweight translucent glass, zero full-screen blur overhead)
                     if (s.showFloatingPill && !s.terminal.open && s.picker == null) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 22.dp, bottom = 46.dp)
-                                .oneUiGlass(hazeState = hazeState, shape = OneUiShapes.Capsule)
+                                .oneUiGlass(hazeState = null, shape = OneUiShapes.Capsule)
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

@@ -234,6 +234,7 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
     private var rootsObserver: android.database.ContentObserver? = null
     private val observedPhoneTreeUris = HashSet<String>()
     private var phoneRetryJob: Job? = null
+    private var refreshMountsJob: Job? = null
     private var oneDriveAuthJob: Job? = null
     private var dropboxAuthJob: Job? = null
     private var shortcutSyncJob: Job? = null
@@ -342,13 +343,8 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             startPath != null -> 0
             else -> settings.activeTab
         }.coerceIn(0, tabs.lastIndex)
-        val initialDrive = GoogleDriveManager.discoverAccounts(app, safMounts)
-        val initialPhone = detectPhone(emptyList(), safMounts)
+        // Heavy provider/DocumentsContract/Shizuku discovery is deferred to async refreshMounts() on Dispatchers.IO.
         val initialBtGranted = PhoneDetector.hasBluetoothConnectPermission(app)
-        val initialQuickAccess = PhoneDetector.isQuickAccessProviderAvailable(app)
-        val initialLinux = GooglebookEcosystem.discoverLinuxRoot(app, primary, safMounts = safMounts)?.path
-        val initialLinuxProvider = GooglebookEcosystem.findInstalledLinuxProviderAuthority(app)
-        val initialWorkProfiles = GooglebookEcosystem.discoverWorkProfiles(app)
         val initialVisibility = SharedUi.sidebarVisibility.value
         _state.value = AppState(
             tabs = tabs,
@@ -369,18 +365,18 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             secondaryWindow = secondaryWindow,
             picker = picker,
             createFileName = picker?.suggestedName.orEmpty(),
-            driveAccounts = initialDrive,
+            driveAccounts = emptyList(),
             oneDriveAccounts = oneDriveStore.accounts(),
             oneDriveDefaultClientId = oneDriveStore.defaultClientId,
             dropboxAccounts = dropboxStore.accounts(),
             dropboxDefaultAppKey = dropboxStore.defaultAppKey,
-            pairedPhone = initialPhone,
-            phoneConnected = initialPhone != null,
+            pairedPhone = null,
+            phoneConnected = false,
             bluetoothPermissionGranted = initialBtGranted,
-            quickAccessAvailable = initialQuickAccess,
-            linuxRootPath = initialLinux,
-            linuxProviderAuthority = initialLinuxProvider,
-            workProfiles = initialWorkProfiles,
+            quickAccessAvailable = false,
+            linuxRootPath = null,
+            linuxProviderAuthority = null,
+            workProfiles = emptyList(),
             sidebarVisibility = initialVisibility,
             showSafMountTip = settings.showSafMountTip,
             shortcutBindings = com.droid.wayfinder.data.ShortcutBindings.parse(settings.customShortcuts),
@@ -609,6 +605,8 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
         wipeEncryptedStagedFiles()
         phoneRetryJob?.cancel()
         phoneRetryJob = null
+        refreshMountsJob?.cancel()
+        refreshMountsJob = null
         oneDriveAuthJob?.cancel()
         oneDriveAuthJob = null
         dropboxAuthJob?.cancel()
@@ -931,49 +929,74 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
     }
 
     private fun refreshMounts() {
-        safMounts = settings.safMounts // other windows may have (un)mounted locations
-        syncPersistedSafMounts()
-        val saved = servers.saved()
-        val serverMounts = saved.filter { it.mounted }.map { sv ->
-            Mount(sv.rootPath, sv.label, "${sv.protocol.label}${if (sv.user.isNotEmpty() && !sv.guest) " · ${sv.user}" else ""}", sv.key, saf = false)
+        refreshMountsJob?.cancel()
+        refreshMountsJob = viewModelScope.launch {
+            val phoneVisible = _state.value.sidebarVisibility.phone
+            val prevPhone = _state.value.pairedPhone
+            val prevLinux = _state.value.linuxRootPath
+            val prevBtGranted = _state.value.bluetoothPermissionGranted
+            val result = withContext(Dispatchers.IO) {
+                safMounts = settings.safMounts // other windows may have (un)mounted locations
+                syncPersistedSafMounts()
+                val saved = servers.saved()
+                val serverMounts = saved.filter { it.mounted }.map { sv ->
+                    Mount(sv.rootPath, sv.label, "${sv.protocol.label}${if (sv.user.isNotEmpty() && !sv.guest) " · ${sv.user}" else ""}", sv.key, saf = false)
+                }
+                val driveAccs = GoogleDriveManager.discoverAccounts(app, safMounts)
+                val phone = if (phoneVisible) detectPhone(serverMounts, safMounts) else null
+                val btGranted = if (phoneVisible) PhoneDetector.hasBluetoothConnectPermission(app) else prevBtGranted
+                val qaAvailable = if (phoneVisible) PhoneDetector.isQuickAccessProviderAvailable(app) else false
+                val linuxPath = GooglebookEcosystem.discoverLinuxRoot(app, primary, safMounts = safMounts)?.path
+                val linuxProvider = GooglebookEcosystem.findInstalledLinuxProviderAuthority(app)
+                val currentMounts = computeMounts(saved, phone?.takeIf { it.isMounted }?.path, linuxPath)
+                val workProfiles = GooglebookEcosystem.discoverWorkProfiles(app)
+                val updatedRoots = if (linuxPath != prevLinux) loadRoots() else null
+                val persistedPins = settings.pins
+                val oneDriveAccs = oneDriveStore.accounts()
+                val dropboxAccs = dropboxStore.accounts()
+                val netEntries = networkEntries(saved, currentMounts)
+                object {
+                    val savedServers = saved
+                    val driveAccounts = driveAccs
+                    val pairedPhone = phone
+                    val bluetoothPermissionGranted = btGranted
+                    val quickAccessAvailable = qaAvailable
+                    val linuxRootPath = linuxPath
+                    val linuxProviderAuthority = linuxProvider
+                    val mounts = currentMounts
+                    val workProfiles = workProfiles
+                    val roots = updatedRoots
+                    val pins = persistedPins
+                    val oneDriveAccounts = oneDriveAccs
+                    val dropboxAccounts = dropboxAccs
+                    val network = netEntries
+                }
+            }
+            _state.update { it.copy(
+                roots = result.roots ?: it.roots,
+                pins = result.pins ?: it.pins,
+                savedServers = result.savedServers,
+                mounts = result.mounts,
+                network = result.network,
+                driveAccounts = result.driveAccounts,
+                oneDriveAccounts = result.oneDriveAccounts,
+                oneDriveDefaultClientId = oneDriveStore.defaultClientId,
+                dropboxAccounts = result.dropboxAccounts,
+                dropboxDefaultAppKey = dropboxStore.defaultAppKey,
+                pairedPhone = result.pairedPhone,
+                phoneConnected = result.pairedPhone != null,
+                bluetoothPermissionGranted = result.bluetoothPermissionGranted,
+                quickAccessAvailable = result.quickAccessAvailable,
+                linuxRootPath = result.linuxRootPath,
+                linuxProviderAuthority = result.linuxProviderAuthority,
+                workProfiles = result.workProfiles,
+            ) }
+            if (phoneVisible) {
+                registerPhoneTreeObservers()
+                applyPhoneTransition(prevPhone, result.pairedPhone)
+            }
+            syncAppShortcuts()
         }
-        val driveAccs = GoogleDriveManager.discoverAccounts(app, safMounts)
-        val phoneVisible = _state.value.sidebarVisibility.phone
-        val phone = if (phoneVisible) detectPhone(serverMounts, safMounts) else null
-        val btGranted = if (phoneVisible) PhoneDetector.hasBluetoothConnectPermission(app) else _state.value.bluetoothPermissionGranted
-        val qaAvailable = if (phoneVisible) PhoneDetector.isQuickAccessProviderAvailable(app) else false
-        val linuxPath = GooglebookEcosystem.discoverLinuxRoot(app, primary, safMounts = safMounts)?.path
-        val linuxProvider = GooglebookEcosystem.findInstalledLinuxProviderAuthority(app)
-        val currentMounts = computeMounts(saved, phone?.takeIf { it.isMounted }?.path, linuxPath)
-        val workProfiles = GooglebookEcosystem.discoverWorkProfiles(app)
-        val prevPhone = _state.value.pairedPhone
-        val prevLinux = _state.value.linuxRootPath
-        val updatedRoots = if (linuxPath != prevLinux) loadRoots() else null
-        val persistedPins = settings.pins
-        _state.update { it.copy(
-            roots = updatedRoots ?: it.roots,
-            pins = persistedPins ?: it.pins,
-            savedServers = saved,
-            mounts = currentMounts,
-            network = networkEntries(saved, currentMounts),
-            driveAccounts = driveAccs,
-            oneDriveAccounts = oneDriveStore.accounts(),
-            oneDriveDefaultClientId = oneDriveStore.defaultClientId,
-            dropboxAccounts = dropboxStore.accounts(),
-            dropboxDefaultAppKey = dropboxStore.defaultAppKey,
-            pairedPhone = phone,
-            phoneConnected = phone != null,
-            bluetoothPermissionGranted = btGranted,
-            quickAccessAvailable = qaAvailable,
-            linuxRootPath = linuxPath,
-            linuxProviderAuthority = linuxProvider,
-            workProfiles = workProfiles,
-        ) }
-        if (phoneVisible) {
-            registerPhoneTreeObservers()
-            applyPhoneTransition(prevPhone, phone)
-        }
-        syncAppShortcuts()
     }
 
     /** The Network root listing: mounts first, then servers seen this session or found on the LAN. */
@@ -5398,15 +5421,16 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
         // mounting via ACTION_OPEN_DOCUMENT_TREE targets MTP (or another tree-capable provider).
         val targetAuth = phone?.authority?.takeIf { it != PhoneDetector.QUICK_ACCESS_AUTHORITY }
             ?: PhoneDetector.MTP_AUTHORITY
-        // Only pass a valid 2-segment DocumentsContract.buildRootUri(authority, rootId) when a concrete
-        // rootId is discoverable; passing 1-segment buildRootsUri causes DocumentsUI to fall back to its
-        // last-accessed folder (e.g. Movies).
-        val initialUri = runCatching {
-            val root = com.droid.wayfinder.data.SystemDocumentsBridge.discoverRoots(app)
-                .firstOrNull { it.authority == targetAuth && it.rootId.isNotBlank() }
-            root?.let { android.provider.DocumentsContract.buildRootUri(targetAuth, it.rootId) }
-        }.getOrNull()
-        emit(UiEvent.PickDocumentTree(initialUri = initialUri))
+        viewModelScope.launch {
+            val initialUri = withContext(Dispatchers.IO) {
+                runCatching {
+                    val root = com.droid.wayfinder.data.SystemDocumentsBridge.discoverRoots(app)
+                        .firstOrNull { it.authority == targetAuth && it.rootId.isNotBlank() }
+                    root?.let { android.provider.DocumentsContract.buildRootUri(targetAuth, it.rootId) }
+                }.getOrNull()
+            }
+            emit(UiEvent.PickDocumentTree(initialUri = initialUri))
+        }
     }
 
     fun openCrossDevicePhoneInSystemFiles() {
@@ -5536,14 +5560,18 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             dismissDialog()
         }
         pendingMountAccount = accountEmail
-        val initialUri = if (accountEmail != null) {
-            runCatching {
-                GoogleDriveManager.buildInitialDriveRootUri(app, accountEmail, safMounts)
-            }.getOrNull()
-        } else {
-            null
+        viewModelScope.launch {
+            val initialUri = if (accountEmail != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        GoogleDriveManager.buildInitialDriveRootUri(app, accountEmail, safMounts)
+                    }.getOrNull()
+                }
+            } else {
+                null
+            }
+            emit(UiEvent.PickDocumentTree(initialUri = initialUri, accountEmail = accountEmail))
         }
-        emit(UiEvent.PickDocumentTree(initialUri = initialUri, accountEmail = accountEmail))
     }
 
     /** Keeps access to a tree picked with ACTION_OPEN_DOCUMENT_TREE and mounts it as `saf://<id>`. */

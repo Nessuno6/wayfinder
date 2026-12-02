@@ -142,7 +142,13 @@ class PrivilegedAccessManager {
         val ok = runCatching {
             val p = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
             val out = p.inputStream.bufferedReader().use { it.readText() }
-            p.waitFor() == 0 && out.contains("uid=0")
+            val finished = p.waitFor(2_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!finished) {
+                runCatching { p.destroyForcibly() }
+                false
+            } else {
+                p.exitValue() == 0 && out.contains("uid=0")
+            }
         }.getOrDefault(false)
         cachedRootAvailable = ok
         return ok
@@ -172,15 +178,22 @@ class PrivilegedAccessManager {
         }
     }
 
-    fun runShell(command: String): Pair<Int, String> {
+    fun runShell(command: String, timeoutMs: Long = 15_000L): Pair<Int, String> {
         val proc = startPrivilegedProcess(command)
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val tOut = Thread { runCatching { proc.inputStream.copyTo(out) } }.apply { start() }
         val tErr = Thread { runCatching { proc.errorStream.copyTo(err) } }.apply { start() }
-        val code = proc.waitFor()
-        tOut.join(5_000)
-        tErr.join(5_000)
+        val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!finished) {
+            runCatching { proc.destroyForcibly() }
+            tOut.join(500)
+            tErr.join(500)
+            return 124 to "Command timed out after ${timeoutMs}ms"
+        }
+        val code = proc.exitValue()
+        tOut.join(2_000)
+        tErr.join(2_000)
         val combined = buildString {
             val o = out.toString(Charsets.UTF_8.name())
             val e = err.toString(Charsets.UTF_8.name())

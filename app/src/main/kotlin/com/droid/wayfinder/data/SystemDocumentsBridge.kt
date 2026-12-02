@@ -42,6 +42,18 @@ object SystemDocumentsBridge {
     /** Optional Shizuku / Root manager used to query MANAGE_DOCUMENTS-protected providers (e.g. Cross-Device Phone). */
     @Volatile var privilegedAccess: PrivilegedAccessManager? = null
 
+    @Volatile private var cachedRoots: List<DiscoveredRoot>? = null
+    @Volatile private var cachedRootsAtMs: Long = 0L
+    private val discoverLock = Any()
+    private const val ROOTS_CACHE_TTL_MS = 15_000L
+
+    private fun isMainThread(): Boolean =
+        runCatching { android.os.Looper.getMainLooper()?.isCurrentThread == true }.getOrDefault(false)
+
+    fun invalidateRootsCache() {
+        cachedRootsAtMs = 0L
+    }
+
     /** Parses `content query --uri ...` stdout (`Row: 0 key1=val1, key2=val2`) into key-value maps. */
     internal fun parseContentQueryRows(output: String): List<Map<String, String>> {
         val rows = ArrayList<Map<String, String>>()
@@ -70,10 +82,11 @@ object SystemDocumentsBridge {
     }
 
     private fun queryContentViaPrivileged(uri: Uri): List<Map<String, String>>? {
+        if (isMainThread()) return null
         val access = privilegedAccess ?: return null
         if (access.activeBackend() == PrivilegedBackend.None) return null
         val qUri = PrivilegedLsParser.shellQuote(uri.toString())
-        val (code, out) = runCatching { access.runShell("content query --uri $qUri") }.getOrNull() ?: return null
+        val (code, out) = runCatching { access.runShell("content query --uri $qUri", timeoutMs = 2_500L) }.getOrNull() ?: return null
         if (code != 0) return null
         return parseContentQueryRows(out)
     }
@@ -403,72 +416,90 @@ object SystemDocumentsBridge {
         return null
     }
 
-    /** Discovers all accessible DocumentsProvider roots on the system. */
-    fun discoverRoots(context: Context): List<DiscoveredRoot> {
-        val roots = mutableListOf<DiscoveredRoot>()
-        val pm = context.packageManager
-        val intent = Intent("android.content.action.DOCUMENTS_PROVIDER")
-        val providers = runCatching { pm.queryIntentContentProviders(intent, 0) }.getOrDefault(emptyList())
+    /** Discovers all accessible DocumentsProvider roots on the system (cached for 15s; never blocks main thread). */
+    fun discoverRoots(context: Context, forceRefresh: Boolean = false): List<DiscoveredRoot> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val existing = cachedRoots
+        if (!forceRefresh && existing != null && (now - cachedRootsAtMs) < ROOTS_CACHE_TTL_MS) {
+            return existing
+        }
+        // Never perform multi-provider Binder IPC or Shizuku subprocesses on the UI thread.
+        if (isMainThread()) {
+            return existing.orEmpty()
+        }
+        return synchronized(discoverLock) {
+            val recheckNow = android.os.SystemClock.elapsedRealtime()
+            val recheckExisting = cachedRoots
+            if (!forceRefresh && recheckExisting != null && (recheckNow - cachedRootsAtMs) < ROOTS_CACHE_TTL_MS) {
+                return@synchronized recheckExisting
+            }
+            val roots = mutableListOf<DiscoveredRoot>()
+            val pm = context.packageManager
+            val intent = Intent("android.content.action.DOCUMENTS_PROVIDER")
+            val providers = runCatching { pm.queryIntentContentProviders(intent, 0) }.getOrDefault(emptyList())
 
-        for (ri in providers) {
-            val auth = ri.providerInfo?.authority ?: continue
-            val rootsUri = runCatching { DocumentsContract.buildRootsUri(auth) }.getOrNull() ?: continue
-            runCatching {
-                context.contentResolver.query(rootsUri, null, null, null, null)?.use { c ->
-                    val rootIdCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_ROOT_ID)
-                    val titleCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_TITLE)
-                    val docIdCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_DOCUMENT_ID)
-                    val flagsCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_FLAGS)
-                    val summaryCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_SUMMARY)
+            for (ri in providers) {
+                val auth = ri.providerInfo?.authority ?: continue
+                val rootsUri = runCatching { DocumentsContract.buildRootsUri(auth) }.getOrNull() ?: continue
+                runCatching {
+                    context.contentResolver.query(rootsUri, null, null, null, null)?.use { c ->
+                        val rootIdCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_ROOT_ID)
+                        val titleCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_TITLE)
+                        val docIdCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_DOCUMENT_ID)
+                        val flagsCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_FLAGS)
+                        val summaryCol = c.getColumnIndex(DocumentsContract.Root.COLUMN_SUMMARY)
 
-                    while (c.moveToNext()) {
-                        val rootId = if (rootIdCol >= 0) c.getString(rootIdCol) else ""
-                        val title = if (titleCol >= 0) c.getString(titleCol) else ""
-                        val docId = if (docIdCol >= 0) c.getString(docIdCol) else ""
-                        val flags = if (flagsCol >= 0) c.getInt(flagsCol) else 0
-                        val summary = if (summaryCol >= 0) c.getString(summaryCol) else null
-                        if (docId.isNotBlank()) {
-                            val root = DiscoveredRoot(auth, rootId, title, docId, flags, summary)
-                            val rootPath = "doc://$auth/$docId"
-                            val rootLabel = if (!summary.isNullOrBlank() && summary.contains("@")) {
-                                "$title ($summary)"
-                            } else {
-                                title.ifBlank { auth }
+                        while (c.moveToNext()) {
+                            val rootId = if (rootIdCol >= 0) c.getString(rootIdCol) else ""
+                            val title = if (titleCol >= 0) c.getString(titleCol) else ""
+                            val docId = if (docIdCol >= 0) c.getString(docIdCol) else ""
+                            val flags = if (flagsCol >= 0) c.getInt(flagsCol) else 0
+                            val summary = if (summaryCol >= 0) c.getString(summaryCol) else null
+                            if (docId.isNotBlank()) {
+                                val root = DiscoveredRoot(auth, rootId, title, docId, flags, summary)
+                                val rootPath = "doc://$auth/$docId"
+                                val rootLabel = if (!summary.isNullOrBlank() && summary.contains("@")) {
+                                    "$title ($summary)"
+                                } else {
+                                    title.ifBlank { auth }
+                                }
+                                registerNode(rootPath, rootLabel, parentPath = null)
+                                roots.add(root)
+                                Log.d(TAG, "Discovered root: auth=$auth, title=$title, rootId=$rootId, docId=$docId")
                             }
-                            registerNode(rootPath, rootLabel, parentPath = null)
-                            roots.add(root)
-                            Log.d(TAG, "Discovered root: auth=$auth, title=$title, rootId=$rootId, docId=$docId")
                         }
                     }
-                }
-            }.onFailure { e ->
-                Log.d(TAG, "Cannot query roots for $auth: ${e.message}")
-                val isTargetPrivAuth = isPhoneAuthority(auth) ||
-                    auth == GoogleDriveManager.DOCS_AUTHORITY ||
-                    GooglebookEcosystem.isLinuxAuthority(auth)
-                if (!isTargetPrivAuth) continue
-                // Fallback via Shizuku / Root (`content query`) for MANAGE_DOCUMENTS-protected providers (e.g. Cross-Device Phone).
-                val privRows = queryContentViaPrivileged(rootsUri).orEmpty()
-                for (row in privRows) {
-                    val docId = row[DocumentsContract.Root.COLUMN_DOCUMENT_ID].orEmpty()
-                    if (docId.isBlank()) continue
-                    val rootId = row[DocumentsContract.Root.COLUMN_ROOT_ID].orEmpty()
-                    val title = row[DocumentsContract.Root.COLUMN_TITLE].orEmpty()
-                    val flags = row[DocumentsContract.Root.COLUMN_FLAGS]?.toIntOrNull() ?: 0
-                    val summary = row[DocumentsContract.Root.COLUMN_SUMMARY]?.takeIf { it.isNotBlank() }
-                    val root = DiscoveredRoot(auth, rootId, title, docId, flags, summary)
-                    val rootPath = "doc://$auth/$docId"
-                    val rootLabel = if (!summary.isNullOrBlank() && summary.contains("@")) {
-                        "$title ($summary)"
-                    } else {
-                        title.ifBlank { auth }
+                }.onFailure { e ->
+                    Log.d(TAG, "Cannot query roots for $auth: ${e.message}")
+                    val isTargetPrivAuth = isPhoneAuthority(auth) ||
+                        auth == GoogleDriveManager.DOCS_AUTHORITY ||
+                        GooglebookEcosystem.isLinuxAuthority(auth)
+                    if (!isTargetPrivAuth) continue
+                    // Fallback via Shizuku / Root (`content query`) for MANAGE_DOCUMENTS-protected providers (e.g. Cross-Device Phone).
+                    val privRows = queryContentViaPrivileged(rootsUri).orEmpty()
+                    for (row in privRows) {
+                        val docId = row[DocumentsContract.Root.COLUMN_DOCUMENT_ID].orEmpty()
+                        if (docId.isBlank()) continue
+                        val rootId = row[DocumentsContract.Root.COLUMN_ROOT_ID].orEmpty()
+                        val title = row[DocumentsContract.Root.COLUMN_TITLE].orEmpty()
+                        val flags = row[DocumentsContract.Root.COLUMN_FLAGS]?.toIntOrNull() ?: 0
+                        val summary = row[DocumentsContract.Root.COLUMN_SUMMARY]?.takeIf { it.isNotBlank() }
+                        val root = DiscoveredRoot(auth, rootId, title, docId, flags, summary)
+                        val rootPath = "doc://$auth/$docId"
+                        val rootLabel = if (!summary.isNullOrBlank() && summary.contains("@")) {
+                            "$title ($summary)"
+                        } else {
+                            title.ifBlank { auth }
+                        }
+                        registerNode(rootPath, rootLabel, parentPath = null)
+                        roots.add(root)
                     }
-                    registerNode(rootPath, rootLabel, parentPath = null)
-                    roots.add(root)
                 }
             }
+            cachedRoots = roots
+            cachedRootsAtMs = android.os.SystemClock.elapsedRealtime()
+            roots
         }
-        return roots
     }
 
     /** Lists children of [documentId] under [authority] using direct DocumentsContract query. */

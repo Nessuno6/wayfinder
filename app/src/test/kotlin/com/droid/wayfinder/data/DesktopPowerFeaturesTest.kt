@@ -93,4 +93,17 @@ class DesktopPowerFeaturesTest {
         assertEquals("", rows[0]["summary"])
         assertEquals("Documents", rows[1]["_display_name"])
     }
+
+    @Test
+    fun customShortcutBindingsRoundTripAndDisable() {
+        val custom = KeyCombo(android.view.KeyEvent.KEYCODE_J, ctrl = true, shift = true)
+        val bindings = ShortcutBindings()
+            .withBinding(ShortcutAction.ToggleTerminal, custom)
+            .withBinding(ShortcutAction.QuickLook, null)
+        val parsed = ShortcutBindings.parse(bindings.serialize())
+        assertEquals(custom, parsed.comboOf(ShortcutAction.ToggleTerminal))
+        assertEquals("Ctrl + Shift + J", parsed.comboOf(ShortcutAction.ToggleTerminal)?.format())
+        assertTrue(parsed.isExplicitlyDisabled(ShortcutAction.QuickLook))
+        assertEquals(null, parsed.comboOf(ShortcutAction.QuickLook))
+    }
 }

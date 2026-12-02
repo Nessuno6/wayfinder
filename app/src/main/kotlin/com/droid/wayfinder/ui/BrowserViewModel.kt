@@ -380,7 +380,14 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             workProfiles = initialWorkProfiles,
             sidebarVisibility = initialVisibility,
             showSafMountTip = settings.showSafMountTip,
+            shortcutBindings = com.droid.wayfinder.data.ShortcutBindings.parse(settings.customShortcuts),
+            showFloatingPill = settings.showFloatingPill,
+            freeformQuickLookByDefault = settings.freeformQuickLookByDefault,
+            privilegedEnabled = settings.privilegedEnabled,
+            terminalDefaultPrivileged = settings.terminalDefaultPrivileged,
+            terminal = com.droid.wayfinder.data.TerminalState(usePrivileged = settings.terminalDefaultPrivileged),
         )
+        privilegedAccess.enabled = settings.privilegedEnabled
         refreshMounts()
         refreshDirectoryIndex()
         if (claimedTransfer != null) {
@@ -6051,6 +6058,48 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             } else {
                 refreshPrivilegedAccess(probeRoot = true)
             }
+        }
+    }
+
+    fun setShortcutBinding(action: com.droid.wayfinder.data.ShortcutAction, combo: com.droid.wayfinder.data.KeyCombo?) {
+        val next = _state.value.shortcutBindings.withBinding(action, combo)
+        settings.customShortcuts = next.serialize()
+        _state.update { it.copy(shortcutBindings = next) }
+    }
+
+    fun resetAllShortcuts() {
+        val empty = com.droid.wayfinder.data.ShortcutBindings()
+        settings.customShortcuts = ""
+        _state.update { it.copy(shortcutBindings = empty) }
+        toast("Keyboard shortcuts reset to defaults")
+    }
+
+    fun setShowFloatingPill(show: Boolean) {
+        settings.showFloatingPill = show
+        _state.update { it.copy(showFloatingPill = show) }
+    }
+
+    fun setFreeformQuickLookByDefault(enabled: Boolean) {
+        settings.freeformQuickLookByDefault = enabled
+        _state.update { it.copy(freeformQuickLookByDefault = enabled) }
+    }
+
+    fun setPrivilegedEnabled(enabled: Boolean) {
+        settings.privilegedEnabled = enabled
+        privilegedAccess.enabled = enabled
+        _state.update { it.copy(privilegedEnabled = enabled) }
+        refreshPrivilegedAccess(probeRoot = false)
+    }
+
+    fun setTerminalDefaultPrivileged(enabled: Boolean) {
+        settings.terminalDefaultPrivileged = enabled
+        _state.update { it.copy(terminalDefaultPrivileged = enabled, terminal = it.terminal.copy(usePrivileged = enabled)) }
+    }
+
+    fun clearAllCachesNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            cleanCaches()
+            toast("Thumbnail and archive caches cleared")
         }
     }
 }

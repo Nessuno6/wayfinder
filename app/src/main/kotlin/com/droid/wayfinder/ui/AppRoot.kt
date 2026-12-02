@@ -623,6 +623,56 @@ fun AppRoot(vm: BrowserViewModel) {
             return true
         }
 
+        // User-customized keyboard shortcuts (Settings -> Keyboard shortcuts) take highest priority when not typing.
+        if (!st.textFocus && !st.addressEditing) {
+            val matchedCustom = st.shortcutBindings.matchCustomOverride(e.nativeKeyEvent)
+            if (matchedCustom != null) {
+                when (matchedCustom) {
+                    com.droid.wayfinder.data.ShortcutAction.ToggleTerminal -> vm.toggleTerminal()
+                    com.droid.wayfinder.data.ShortcutAction.EditFile -> vm.openTextEditor()
+                    com.droid.wayfinder.data.ShortcutAction.StorageAnalyzer -> vm.openStorageAnalyzer()
+                    com.droid.wayfinder.data.ShortcutAction.FreeformQuickLook -> {
+                        val sel = st.active.selectedEntries(st.showHidden).firstOrNull { !it.isDir && FsPath.isLocalFile(it.path) }
+                        if (sel != null) com.droid.wayfinder.QuickLookActivity.launchFreeform(ctx, sel.path)
+                    }
+                    com.droid.wayfinder.data.ShortcutAction.CommandPalette -> vm.openPalette()
+                    com.droid.wayfinder.data.ShortcutAction.ConnectServer -> vm.showConnectDialog()
+                    com.droid.wayfinder.data.ShortcutAction.OpenSettings -> vm.showSettings()
+                    com.droid.wayfinder.data.ShortcutAction.NewTab -> vm.newTab()
+                    com.droid.wayfinder.data.ShortcutAction.CloseTab -> vm.closeTab(st.active.id)
+                    com.droid.wayfinder.data.ShortcutAction.ReopenClosedTab -> vm.reopenClosedTab()
+                    com.droid.wayfinder.data.ShortcutAction.NewWindow -> vm.newWindow()
+                    com.droid.wayfinder.data.ShortcutAction.QuickLook -> {
+                        if (st.freeformQuickLookByDefault) {
+                            val sel = st.active.selectedEntries(st.showHidden).firstOrNull { !it.isDir && FsPath.isLocalFile(it.path) }
+                            if (sel != null) com.droid.wayfinder.QuickLookActivity.launchFreeform(ctx, sel.path) else vm.toggleQuickLook()
+                        } else vm.toggleQuickLook()
+                    }
+                    com.droid.wayfinder.data.ShortcutAction.ToggleDualPane -> vm.toggleDualPane()
+                    com.droid.wayfinder.data.ShortcutAction.ToggleSidebar -> if (isCompactViewport) vm.toggleCompactSidebar() else vm.toggleSidebar()
+                    com.droid.wayfinder.data.ShortcutAction.TogglePreviewPane -> if (isPreviewViewport) vm.togglePreview()
+                    com.droid.wayfinder.data.ShortcutAction.ToggleHidden -> vm.toggleHidden()
+                    com.droid.wayfinder.data.ShortcutAction.Search -> vm.requestSearchFocus()
+                    com.droid.wayfinder.data.ShortcutAction.AddressBar -> vm.setAddressEditing(true)
+                    com.droid.wayfinder.data.ShortcutAction.Refresh -> vm.refresh()
+                    com.droid.wayfinder.data.ShortcutAction.NewFolder -> vm.requestNewItem(true)
+                    com.droid.wayfinder.data.ShortcutAction.NewFile -> vm.requestNewItem(false)
+                    com.droid.wayfinder.data.ShortcutAction.BatchRename -> vm.requestBatchRename()
+                    com.droid.wayfinder.data.ShortcutAction.Duplicate -> vm.duplicate()
+                    com.droid.wayfinder.data.ShortcutAction.CopyPath -> vm.copyPathToClipboard()
+                    com.droid.wayfinder.data.ShortcutAction.Properties -> vm.showProperties()
+                }
+                return true
+            }
+            if (alt && !ctrl && !shift && k == Key.Spacebar && !st.shortcutBindings.isExplicitlyDisabled(com.droid.wayfinder.data.ShortcutAction.FreeformQuickLook)) {
+                val sel = st.active.selectedEntries(st.showHidden).firstOrNull { !it.isDir && FsPath.isLocalFile(it.path) }
+                if (sel != null) {
+                    com.droid.wayfinder.QuickLookActivity.launchFreeform(ctx, sel.path)
+                    return true
+                }
+            }
+        }
+
         // Shortcuts that work everywhere, even while typing.
         if (ctrl && !alt) {
             when {
@@ -635,7 +685,7 @@ fun AppRoot(vm: BrowserViewModel) {
                 k == Key.PageDown -> { vm.cycleTab(1); return true }
                 k == Key.PageUp -> { vm.cycleTab(-1); return true }
                 k == Key.L -> { vm.setAddressEditing(true); return true }
-                k == Key.F || k == Key.E -> { vm.requestSearchFocus(); return true }
+                k == Key.F -> { vm.requestSearchFocus(); return true }
                 k == Key.K && shift -> { vm.showConnectDialog(); return true }
                 k == Key.K -> { vm.openPalette(); return true }
                 k == Key.Comma && !shift -> { vm.showSettings(); return true }
@@ -911,7 +961,14 @@ fun AppRoot(vm: BrowserViewModel) {
             }
             Key.Delete -> vm.requestDelete(permanent = shift)
             Key.Enter, Key.NumPadEnter -> vm.openSelection()
-            Key.Spacebar -> vm.toggleQuickLook()
+            Key.Spacebar -> {
+                if (st.freeformQuickLookByDefault) {
+                    val sel = st.active.selectedEntries(st.showHidden).firstOrNull { !it.isDir && FsPath.isLocalFile(it.path) }
+                    if (sel != null) com.droid.wayfinder.QuickLookActivity.launchFreeform(ctx, sel.path) else vm.toggleQuickLook()
+                } else {
+                    vm.toggleQuickLook()
+                }
+            }
             Key.Backspace, Key.Back -> vm.back()
             Key.Forward -> vm.forward()
             Key.Escape -> if (st.compactSidebarOpen) vm.setCompactSidebarOpen(false) else if (tab.selectedEntries(st.showHidden).isNotEmpty()) vm.clearSelection() else if (tab.query.isNotEmpty()) vm.setQuery("") else return false
@@ -1043,7 +1100,7 @@ fun AppRoot(vm: BrowserViewModel) {
                         }
                     }
                     // One UI 9 floating frosted-glass action pill (Rule 1, 3, 6, 8, 9, 10)
-                    if (!s.terminal.open && s.picker == null) {
+                    if (s.showFloatingPill && !s.terminal.open && s.picker == null) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)

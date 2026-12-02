@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Dns
@@ -107,6 +108,8 @@ private fun SettingsSection.label(): String = when (this) {
     SettingsSection.Integrations -> stringResource(R.string.settings_section_integrations)
     SettingsSection.Appearance -> stringResource(R.string.settings_section_appearance)
     SettingsSection.FilesAndView -> stringResource(R.string.settings_section_files_view)
+    SettingsSection.Shortcuts -> "Keyboard shortcuts"
+    SettingsSection.PowerTools -> "Power tools"
     SettingsSection.SystemAndAbout -> stringResource(R.string.settings_section_system_about)
 }
 
@@ -114,6 +117,8 @@ private fun SettingsSection.icon(): ImageVector = when (this) {
     SettingsSection.Integrations -> Icons.Outlined.Extension
     SettingsSection.Appearance -> Icons.Outlined.Contrast
     SettingsSection.FilesAndView -> Icons.Outlined.ViewHeadline
+    SettingsSection.Shortcuts -> Icons.Outlined.Keyboard
+    SettingsSection.PowerTools -> Icons.Outlined.Build
     SettingsSection.SystemAndAbout -> Icons.Outlined.Info
 }
 
@@ -320,6 +325,8 @@ private fun SettingsSectionBody(
         SettingsSection.Integrations -> IntegrationsSettingsContent(vm, s)
         SettingsSection.Appearance -> AppearanceSettingsContent(vm, s, hasDesktopCaption)
         SettingsSection.FilesAndView -> FilesAndViewSettingsContent(vm, s)
+        SettingsSection.Shortcuts -> ShortcutsSettingsSection(vm, s)
+        SettingsSection.PowerTools -> PowerToolsSettingsSection(vm, s)
         SettingsSection.SystemAndAbout -> SystemAndAboutSettingsContent(vm, s)
     }
 }

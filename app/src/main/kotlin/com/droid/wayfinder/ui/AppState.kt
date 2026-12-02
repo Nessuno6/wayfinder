@@ -273,6 +273,16 @@ data class AppState(
     val terminal: com.droid.wayfinder.data.TerminalState = com.droid.wayfinder.data.TerminalState(),
     /** Active privileged backend (Shizuku or Root) for restricted system / `/Android/data` directories. */
     val privilegedBackend: com.droid.wayfinder.data.PrivilegedBackend = com.droid.wayfinder.data.PrivilegedBackend.None,
+    /** User-customized keyboard shortcut overrides. */
+    val shortcutBindings: com.droid.wayfinder.data.ShortcutBindings = com.droid.wayfinder.data.ShortcutBindings(),
+    /** Whether the One UI 9 floating frosted-glass action pill is visible. */
+    val showFloatingPill: Boolean = true,
+    /** Whether Quick Look opens directly in a standalone freeform window by default. */
+    val freeformQuickLookByDefault: Boolean = false,
+    /** Whether Shizuku / Root privileged escalation is enabled. */
+    val privilegedEnabled: Boolean = true,
+    /** Whether the embedded terminal defaults to privileged (`#`) shell when available. */
+    val terminalDefaultPrivileged: Boolean = false,
 ) {
     /** Tabs currently rendered in the tab strip (excludes [detachedTabId] while torn off mid-drag). */
     val visibleTabs: List<TabState>

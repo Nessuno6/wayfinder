@@ -100,6 +100,31 @@ class Settings(context: Context) {
         get() = p.getBoolean("hideStatusBar", false)
         set(v) = p.edit().putBoolean("hideStatusBar", v).apply()
 
+    /** Serialized custom keyboard shortcut overrides (see [ShortcutBindings]). */
+    var customShortcuts: String?
+        get() = p.getString("customShortcuts", null)
+        set(v) = p.edit().putString("customShortcuts", v).apply()
+
+    /** Whether to show the One UI 9 floating frosted-glass action pill. */
+    var showFloatingPill: Boolean
+        get() = p.getBoolean("showFloatingPill", true)
+        set(v) = p.edit().putBoolean("showFloatingPill", v).apply()
+
+    /** Whether Quick Look opens directly in a standalone freeform window by default. */
+    var freeformQuickLookByDefault: Boolean
+        get() = p.getBoolean("freeformQuickLookByDefault", false)
+        set(v) = p.edit().putBoolean("freeformQuickLookByDefault", v).apply()
+
+    /** Whether Shizuku / Root privileged escalation is enabled. */
+    var privilegedEnabled: Boolean
+        get() = p.getBoolean("privilegedEnabled", true)
+        set(v) = p.edit().putBoolean("privilegedEnabled", v).apply()
+
+    /** Whether the embedded terminal starts in privileged (`#`) mode when available. */
+    var terminalDefaultPrivileged: Boolean
+        get() = p.getBoolean("terminalDefaultPrivileged", false)
+        set(v) = p.edit().putBoolean("terminalDefaultPrivileged", v).apply()
+
     var columnOrder: List<SortKey>
         get() = parseColumnOrder(p.getString("columnOrder", null))
         set(v) = p.edit().putString("columnOrder", normalizeColumnOrder(v).joinToString(",") { it.name }).apply()

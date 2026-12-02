@@ -92,6 +92,8 @@ enum class SettingsSection {
     Integrations,
     Appearance,
     FilesAndView,
+    Shortcuts,
+    PowerTools,
     SystemAndAbout,
 }
 

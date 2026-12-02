@@ -147,6 +147,22 @@ object GooglebookEcosystem {
                 )
             }
         }
+        // On Android 15/16/17 tablets (e.g. Samsung One UI) where com.android.virtualization.terminal is installed
+        // without GuestDocumentsProvider, the Debian VM mounts Android's Download folder at /mnt/shared.
+        val hasAvfTerminal = runCatching {
+            context.packageManager.getPackageInfo("com.android.virtualization.terminal", 0) != null
+        }.getOrDefault(false)
+        if (hasAvfTerminal) {
+            val sharedDownload = File(primaryStorage, "Download")
+            if (sharedDownload.isDirectory && sharedDownload.canRead()) {
+                return RootVolume(
+                    path = sharedDownload.absolutePath,
+                    label = "Linux files",
+                    removable = false,
+                    subtitle = "Linux Terminal shared (/mnt/shared)",
+                )
+            }
+        }
         return null
     }
 

@@ -93,7 +93,10 @@ class MainActivity : ComponentActivity() {
                     if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
                 )
-                if (Build.VERSION.SDK_INT >= 35) {
+                val hasDesktopCaption = window.decorView.rootWindowInsets
+                    ?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.captionBar())
+                    ?.top?.let { it > 0 } == true
+                if (Build.VERSION.SDK_INT >= 35 && hasDesktopCaption) {
                     val c = window.insetsController
                     c?.setSystemBarsAppearance(
                         WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND,
@@ -218,11 +221,13 @@ class MainActivity : ComponentActivity() {
             ?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.captionBar())
             ?.top?.let { it > 0 } == true
         val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (hide && !hasDesktopCaption) {
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         } else {
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
     }

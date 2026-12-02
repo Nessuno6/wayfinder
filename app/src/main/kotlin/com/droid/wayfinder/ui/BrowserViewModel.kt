@@ -266,8 +266,10 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
     internal var safPhoneMountReachabilityOverride: ((SafMount) -> Boolean)? = null
 
     init {
+        com.droid.wayfinder.data.SystemDocumentsBridge.privilegedAccess = privilegedAccess
         com.droid.wayfinder.data.CacheJanitor.registerSession(vmSessionId)
         SharedUi.init(app)
+        refreshPrivilegedAccess(probeRoot = false)
         // Downloaded network files / extracted archive entries may be sensitive: don't keep them around forever.
         viewModelScope.launch(Dispatchers.IO) { cleanCaches() }
         syncPersistedSafMounts()

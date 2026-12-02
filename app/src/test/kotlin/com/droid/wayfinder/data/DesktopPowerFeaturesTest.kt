@@ -80,4 +80,17 @@ class DesktopPowerFeaturesTest {
         assertEquals(1200L, report.byCategory[StorageCategory.Apk])
         assertEquals("clip.mp4", report.largestFiles.first().name)
     }
+
+    @Test
+    fun contentQueryRowParserParsesQuickAccessRows() {
+        val sample = """
+            Row: 0 root_id=dev-1, title=Galaxy S25 Ultra, document_id=dev-1, flags=7, summary=NULL
+            Row: 1 document_id=dev-1//Documents, _display_name=Documents, mime_type=vnd.android.document/directory, _size=0, last_modified=1700000000000
+        """.trimIndent()
+        val rows = SystemDocumentsBridge.parseContentQueryRows(sample)
+        assertEquals(2, rows.size)
+        assertEquals("Galaxy S25 Ultra", rows[0]["title"])
+        assertEquals("", rows[0]["summary"])
+        assertEquals("Documents", rows[1]["_display_name"])
+    }
 }

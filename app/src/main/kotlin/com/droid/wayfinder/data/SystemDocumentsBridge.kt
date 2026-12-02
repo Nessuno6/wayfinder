@@ -39,6 +39,61 @@ object SystemDocumentsBridge {
     private val displayNames = ConcurrentHashMap<String, String>()
     private val parents = ConcurrentHashMap<String, String>()
 
+    /** Optional Shizuku / Root manager used to query MANAGE_DOCUMENTS-protected providers (e.g. Cross-Device Phone). */
+    @Volatile var privilegedAccess: PrivilegedAccessManager? = null
+
+    /** Parses `content query --uri ...` stdout (`Row: 0 key1=val1, key2=val2`) into key-value maps. */
+    internal fun parseContentQueryRows(output: String): List<Map<String, String>> {
+        val rows = ArrayList<Map<String, String>>()
+        for (rawLine in output.lineSequence()) {
+            val line = rawLine.trim()
+            if (!line.startsWith("Row:")) continue
+            val body = line.substringAfter(' ', "").substringAfter(' ', "")
+            if (body.isBlank()) continue
+            val map = LinkedHashMap<String, String>()
+            val parts = body.split(", ")
+            var lastKey: String? = null
+            for (part in parts) {
+                val eq = part.indexOf('=')
+                if (eq > 0 && part.substring(0, eq).all { it.isLetterOrDigit() || it == '_' }) {
+                    val k = part.substring(0, eq)
+                    val v = part.substring(eq + 1)
+                    map[k] = if (v == "NULL") "" else v
+                    lastKey = k
+                } else if (lastKey != null) {
+                    map[lastKey] = map[lastKey].orEmpty() + ", " + part
+                }
+            }
+            if (map.isNotEmpty()) rows += map
+        }
+        return rows
+    }
+
+    private fun queryContentViaPrivileged(uri: Uri): List<Map<String, String>>? {
+        val access = privilegedAccess ?: return null
+        if (access.activeBackend() == PrivilegedBackend.None) return null
+        val qUri = PrivilegedLsParser.shellQuote(uri.toString())
+        val (code, out) = runCatching { access.runShell("content query --uri $qUri") }.getOrNull() ?: return null
+        if (code != 0) return null
+        return parseContentQueryRows(out)
+    }
+
+    internal fun openInputViaPrivileged(uri: Uri): InputStream? {
+        val access = privilegedAccess ?: return null
+        if (access.activeBackend() == PrivilegedBackend.None) return null
+        val qUri = PrivilegedLsParser.shellQuote(uri.toString())
+        val proc = runCatching { access.startPrivilegedProcess("content read --uri $qUri") }.getOrNull() ?: return null
+        return object : java.io.FilterInputStream(proc.inputStream.buffered(64 * 1024)) {
+            override fun close() {
+                try {
+                    super.close()
+                } finally {
+                    runCatching { proc.destroy() }
+                }
+            }
+        }
+    }
+
     fun isPhoneAuthority(authority: String?): Boolean = PhoneDetector.isPhoneAuthority(authority)
 
     fun authorityOf(path: String): String? {
@@ -388,6 +443,25 @@ object SystemDocumentsBridge {
                 }
             }.onFailure { e ->
                 Log.d(TAG, "Cannot query roots for $auth: ${e.message}")
+                // Fallback via Shizuku / Root (`content query`) for MANAGE_DOCUMENTS-protected providers (e.g. Cross-Device Phone).
+                val privRows = queryContentViaPrivileged(rootsUri).orEmpty()
+                for (row in privRows) {
+                    val docId = row[DocumentsContract.Root.COLUMN_DOCUMENT_ID].orEmpty()
+                    if (docId.isBlank()) continue
+                    val rootId = row[DocumentsContract.Root.COLUMN_ROOT_ID].orEmpty()
+                    val title = row[DocumentsContract.Root.COLUMN_TITLE].orEmpty()
+                    val flags = row[DocumentsContract.Root.COLUMN_FLAGS]?.toIntOrNull() ?: 0
+                    val summary = row[DocumentsContract.Root.COLUMN_SUMMARY]?.takeIf { it.isNotBlank() }
+                    val root = DiscoveredRoot(auth, rootId, title, docId, flags, summary)
+                    val rootPath = "doc://$auth/$docId"
+                    val rootLabel = if (!summary.isNullOrBlank() && summary.contains("@")) {
+                        "$title ($summary)"
+                    } else {
+                        title.ifBlank { auth }
+                    }
+                    registerNode(rootPath, rootLabel, parentPath = null)
+                    roots.add(root)
+                }
             }
         }
         return roots
@@ -447,7 +521,37 @@ object SystemDocumentsBridge {
             }
         }.onFailure { e ->
             Log.d(TAG, "Failed to list children for $authority / $documentId: ${e.message}")
-        }.getOrNull()
+        }.getOrNull() ?: run {
+            val resolvedDocId = normalizeDocId(authority, documentId)
+            val parentPath = "doc://$authority/$resolvedDocId"
+            val childrenUri = DocumentsContract.buildChildDocumentsUri(authority, resolvedDocId)
+            val privRows = queryContentViaPrivileged(childrenUri) ?: return@run null
+            val defaultSubtitle = when {
+                authority == GoogleDriveManager.DOCS_AUTHORITY -> "Google Drive"
+                authority.contains("mtp") || authority.contains("quickaccess") || authority.contains("phone") -> "Connected Phone"
+                GooglebookEcosystem.isLinuxAuthority(authority) -> "Linux files"
+                else -> "Documents"
+            }
+            privRows.mapNotNull { row ->
+                val childDocId = row[DocumentsContract.Document.COLUMN_DOCUMENT_ID]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = safeDisplayName(row[DocumentsContract.Document.COLUMN_DISPLAY_NAME].orEmpty()) ?: return@mapNotNull null
+                val mime = row[DocumentsContract.Document.COLUMN_MIME_TYPE].orEmpty()
+                val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                val size = if (isDir) 0L else (row[DocumentsContract.Document.COLUMN_SIZE]?.toLongOrNull() ?: 0L).coerceAtLeast(0L)
+                val mod = row[DocumentsContract.Document.COLUMN_LAST_MODIFIED]?.toLongOrNull() ?: 0L
+                val childPath = "doc://$authority/$childDocId"
+                registerNode(childPath, name, parentPath)
+                val summary = row[DocumentsContract.Document.COLUMN_SUMMARY]?.takeIf { it.isNotBlank() }
+                FileEntry(
+                    path = childPath,
+                    name = name,
+                    isDir = isDir,
+                    size = size,
+                    modified = if (mod > 0) mod else 0L,
+                    subtitle = summary ?: defaultSubtitle,
+                )
+            }.sortedWith(compareByDescending<FileEntry> { it.isDir }.thenBy { it.name.lowercase() })
+        }
     }
 }
 
@@ -492,7 +596,8 @@ class DocFileSystem(private val context: Context) : RemoteFileSystem {
     override fun openInput(path: String): InputStream {
         val (auth, docId) = parse(path)
         val docUri = DocumentsContract.buildDocumentUri(auth, docId)
-        return context.contentResolver.openInputStream(docUri)
+        return runCatching { context.contentResolver.openInputStream(docUri) }.getOrNull()
+            ?: SystemDocumentsBridge.openInputViaPrivileged(docUri)
             ?: throw IOException("Cannot open $path")
     }
 

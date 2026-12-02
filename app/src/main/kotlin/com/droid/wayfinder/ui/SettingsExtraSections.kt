@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -359,7 +360,7 @@ fun PowerToolsSettingsSection(vm: BrowserViewModel, s: AppState) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_oneui_shield), null, Modifier.size(22.dp), tint = oneUi.accent)
+                    Icon(Icons.Outlined.Shield, null, Modifier.size(22.dp), tint = oneUi.accent)
                     Column(Modifier.weight(1f)) {
                         Text("Active backend", style = OneUi.type.listPrimary)
                         Text(

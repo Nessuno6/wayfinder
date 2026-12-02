@@ -1068,12 +1068,18 @@ fun AppRoot(vm: BrowserViewModel) {
                     LaunchedEffect(showSidebar) { if (!showSidebar) sidebarZoneFocused = false }
                     LaunchedEffect(showPreview) { if (!showPreview) previewZoneFocused = false }
                     val hazeState = rememberHazeState()
+                    val showFloatingGlassPill = s.showFloatingPill && !s.terminal.open && s.picker == null
                     CompositionLocalProvider(
                         LocalTouchLongPressSelectsOnly provides touchLongPressSelectsOnly,
-                        LocalOneUiHazeState provides hazeState,
+                        LocalOneUiHazeState provides if (showFloatingGlassPill) hazeState else null,
                     ) {
                     Box(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxSize().hazeSource(hazeState).padding(end = OneUiDimens.PageMargin, bottom = OneUiDimens.PageMargin)) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .then(if (showFloatingGlassPill) Modifier.hazeSource(hazeState) else Modifier)
+                            .padding(end = OneUiDimens.PageMargin, bottom = OneUiDimens.PageMargin),
+                    ) {
                         if (showSidebar) {
                             Box(Modifier.onFocusChanged { sidebarZoneFocused = it.hasFocus }) {
                                 Sidebar(vm, s, Modifier.width(s.sidebarWidth.dp).fillMaxSize())

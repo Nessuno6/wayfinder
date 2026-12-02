@@ -161,7 +161,7 @@ fun TextEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_oneui_edit), null, Modifier.size(22.dp), tint = OneUi.colors.accent)
+                    Icon(Icons.Outlined.Save, null, Modifier.size(22.dp), tint = OneUi.colors.accent)
                     Column(Modifier.weight(1f)) {
                         Text(
                             (if (dirty) "• " else "") + FsPath.name(path) + (if (readOnly) " (Read-only)" else ""),
@@ -195,7 +195,7 @@ fun TextEditorDialog(
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(painterResource(R.drawable.ic_oneui_close), "Close", Modifier.size(20.dp), tint = OneUi.colors.onSurfaceVariant)
+                        Icon(Icons.Outlined.Close, "Close", Modifier.size(20.dp), tint = OneUi.colors.onSurfaceVariant)
                     }
                 }
 

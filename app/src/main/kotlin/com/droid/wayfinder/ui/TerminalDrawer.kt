@@ -140,11 +140,11 @@ fun TerminalDrawer(
         Column(Modifier.fillMaxWidth()) {
             // Header bar (One UI 9 flat card header + capsule badges)
             Row(
-                Modifier.fillMaxWidth().background(oneUi.surfaceContainer.copy(alpha = 0.45f)).padding(horizontal = 14.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().background(oneUi.surfaceContainer.copy(alpha = 0.45f)).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_oneui_utilities), null, Modifier.size(18.dp), tint = oneUi.accent)
+                Icon(Icons.Outlined.Terminal, null, Modifier.size(18.dp), tint = oneUi.accent)
                 Text(
                     "Terminal",
                     style = OneUi.type.button,
@@ -180,7 +180,7 @@ fun TerminalDrawer(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_oneui_shield), null, Modifier.size(14.dp), tint = if (state.usePrivileged) oneUi.accent else oneUi.onSurfaceVariant)
+                            Icon(Icons.Outlined.Shield, null, Modifier.size(14.dp), tint = if (state.usePrivileged) oneUi.accent else oneUi.onSurfaceVariant)
                             Text(privilegedLabel, style = OneUi.type.caption, color = if (state.usePrivileged) oneUi.accent else oneUi.onSurface)
                         }
                     }
@@ -202,44 +202,42 @@ fun TerminalDrawer(
                     )
                 }
                 IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
-                    Icon(painterResource(R.drawable.ic_oneui_close), "Close terminal", Modifier.size(16.dp), tint = oneUi.onSurfaceVariant)
+                    Icon(Icons.Outlined.Close, "Close terminal", Modifier.size(18.dp), tint = oneUi.onSurfaceVariant)
                 }
             }
 
-            // Output buffer
-            SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (state.lines.isEmpty()) {
-                        item {
-                            Text(
-                                "Type a shell command below and press Enter (Up/Down for history, Ctrl+` to toggle).",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = cs.onSurfaceVariant.copy(alpha = 0.7f),
-                            )
-                        }
-                    }
-                    items(state.lines, key = { it.id }) { line ->
-                        val color = when (line.kind) {
-                            TerminalLineKind.Command -> cs.primary
-                            TerminalLineKind.Error -> cs.error
-                            TerminalLineKind.Info -> cs.tertiary
-                            TerminalLineKind.Output -> cs.onSurface
-                        }
+            // Output buffer (no outer SelectionContainer around LazyColumn — avoids Compose layout/ANR stall)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (state.lines.isEmpty()) {
+                    item {
                         Text(
-                            text = line.text,
-                            style = TextStyle(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = if (line.kind == TerminalLineKind.Command) FontWeight.SemiBold else FontWeight.Normal,
-                                color = color,
-                            ),
+                            "Type a shell command below and press Enter (Up/Down for history, Ctrl+` to toggle).",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = cs.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
+                }
+                items(state.lines, key = { it.id }) { line ->
+                    val color = when (line.kind) {
+                        TerminalLineKind.Command -> oneUi.accent
+                        TerminalLineKind.Error -> oneUi.negative
+                        TerminalLineKind.Info -> oneUi.positive
+                        TerminalLineKind.Output -> oneUi.onSurface
+                    }
+                    Text(
+                        text = line.text,
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = if (line.kind == TerminalLineKind.Command) FontWeight.SemiBold else FontWeight.Normal,
+                            color = color,
+                        ),
+                    )
                 }
             }
 

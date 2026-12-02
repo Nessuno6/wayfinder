@@ -5986,7 +5986,9 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             if (result.newCwd != null && FsPath.isLocalFile(result.newCwd)) {
                 navigate(result.newCwd)
             } else {
-                refresh()
+                val cmdWord = trimmed.substringBefore(' ').lowercase()
+                val readOnlyCmd = cmdWord in setOf("ls", "pwd", "df", "du", "uname", "id", "whoami", "cat", "head", "tail", "echo", "date", "ps", "env", "printenv", "which")
+                if (!readOnlyCmd) refresh()
             }
         }
     }

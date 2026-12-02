@@ -155,9 +155,9 @@ fun SettingsDialog(
                         .widthIn(max = 840.dp)
                         .fillMaxWidth(0.92f)
                         .heightIn(min = 460.dp, max = 660.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    color = cs.surface,
-                    tonalElevation = 3.dp,
+                    shape = com.droid.wayfinder.ui.theme.OneUiShapes.Panel,
+                    color = com.droid.wayfinder.ui.theme.OneUi.colors.background,
+                    tonalElevation = 0.dp,
                     border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
                 ) {
                     Row(Modifier.fillMaxSize()) {

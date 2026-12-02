@@ -105,7 +105,7 @@ fun StorageAnalyzerDialog(
         modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 680.dp).fillMaxWidth(),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(painterResource(R.drawable.ic_oneui_storage), null, Modifier.size(22.dp), tint = OneUi.colors.accent)
+                Icon(Icons.Outlined.PieChart, null, Modifier.size(22.dp), tint = OneUi.colors.accent)
                 Column(Modifier.weight(1f)) {
                     Text("Storage Analyzer", style = OneUi.type.subpageTitle)
                     Text(

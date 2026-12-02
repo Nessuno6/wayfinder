@@ -92,7 +92,7 @@ fun PreviewPane(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
     }
     val tab = s.active
     val sel = tab.selectedEntries(s.showHidden)
-    Surface(modifier, shape = RoundedCornerShape(16.dp), color = cs.surfaceContainerLowest) {
+    Surface(modifier, shape = com.droid.wayfinder.ui.theme.OneUiShapes.Card, color = com.droid.wayfinder.ui.theme.OneUi.colors.surface) {
         val scroll = rememberScrollState()
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {

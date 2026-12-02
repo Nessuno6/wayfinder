@@ -145,7 +145,7 @@ fun ConnectDialog(vm: BrowserViewModel, initial: ConnectConfig?, saved: List<Sav
                     OutlinedTextField(
                         address, ::onAddress, Modifier.fillMaxWidth().focusRequester(fr), singleLine = true,
                         label = { Text("Server address or UNC path") },
-                        placeholder = { Text("smb://nas/media  •  \\\\nas\\media  •  davs://cloud/dav  •  ftp://user@host:21/pub") },
+                        placeholder = { Text("smb://nas/media  •  sftp://user@host/home  •  davs://cloud/dav  •  ftp://user@host:21/pub") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

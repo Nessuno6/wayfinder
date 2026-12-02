@@ -163,7 +163,7 @@ class ScrollStates {
 
 @Composable
 fun ContentCard(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+    Surface(modifier, shape = com.droid.wayfinder.ui.theme.OneUiShapes.Card, color = com.droid.wayfinder.ui.theme.OneUi.colors.surface) {
         Column(Modifier.fillMaxSize()) {
             val sec = s.secondary
             if (s.dualPane && sec != null) {

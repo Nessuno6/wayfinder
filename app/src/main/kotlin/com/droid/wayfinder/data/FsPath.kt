@@ -54,7 +54,7 @@ object FsPath {
     /** Locations where nothing can be created, renamed or deleted. */
     fun isReadOnly(p: String) = isVirtual(p) || isZip(p)
 
-    private val archiveMarker = Regex("(\\.(?:zip|tar\\.gz|tgz|tar))!(?=/|$)", RegexOption.IGNORE_CASE)
+    private val archiveMarker = Regex("(\\.(?:zip|tar\\.gz|tgz|tar|7z|rar))!(?=/|$)", RegexOption.IGNORE_CASE)
 
     private fun collapseSlashes(s: String): String {
         val trimmed = s.trim('/')

@@ -93,6 +93,10 @@ sealed interface Dialog {
     data class Settings(
         val initialSection: com.droid.wayfinder.data.SettingsSection = com.droid.wayfinder.data.SettingsSection.Integrations,
     ) : Dialog
+    /** Built-in desktop text & code editor (`Ctrl+E`). */
+    data class TextEditor(val path: String, val readOnly: Boolean = false) : Dialog
+    /** Disk usage / Storage Analyzer (`Ctrl+Shift+U`). */
+    data class StorageAnalyzer(val rootPath: String) : Dialog
 }
 
 sealed interface UiEvent {
@@ -265,6 +269,10 @@ data class AppState(
     val directoryIndexing: Boolean = false,
     /** True while the address bar has an active suggestion that `Tab` should complete rather than moving focus. */
     val addressTabCompletable: Boolean = false,
+    /** Embedded bottom terminal drawer state (`Ctrl+` to toggle). */
+    val terminal: com.droid.wayfinder.data.TerminalState = com.droid.wayfinder.data.TerminalState(),
+    /** Active privileged backend (Shizuku or Root) for restricted system / `/Android/data` directories. */
+    val privilegedBackend: com.droid.wayfinder.data.PrivilegedBackend = com.droid.wayfinder.data.PrivilegedBackend.None,
 ) {
     /** Tabs currently rendered in the tab strip (excludes [detachedTabId] while torn off mid-drag). */
     val visibleTabs: List<TabState>

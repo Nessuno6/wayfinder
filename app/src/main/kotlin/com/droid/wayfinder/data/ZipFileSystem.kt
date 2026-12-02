@@ -10,9 +10,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
+import com.github.junrar.Archive as RarArchive
 
 /** Quick Look summary of an archive: the first entries (name, size, dir), the entry count, total size and lock flag. */
 data class ZipSummary(
@@ -207,7 +209,7 @@ class ZipFileSystem : FileSystem {
         val archive = split?.first ?: path
         val inner = split?.second ?: ""
         val f = File(archive)
-        if (!f.isFile || isTar(f)) return emptyList()
+        if (!f.isFile || isTar(f) || isSevenZ(f) || isRar(f)) return emptyList()
         val idx = try { index(archive) } catch (_: Exception) { return emptyList() }
         if (inner.isEmpty()) return idx.encrypted.toList()
         if (inner in idx.encrypted) return listOf(inner)
@@ -223,10 +225,11 @@ class ZipFileSystem : FileSystem {
         if (!f.isFile) throw IOException("This archive no longer exists")
         val stamp = f.lastModified() * 31 + f.length()
         cache[archive]?.takeIf { it.stamp == stamp }?.let { return it }
-        val idx = if (isTar(f)) {
-            ZipCrypto.wrapZipIo { buildTar(f, stamp) }
-        } else {
-            ZipCrypto.wrapZipIo { buildZip(f, stamp) }
+        val idx = when {
+            isTar(f) -> ZipCrypto.wrapZipIo { buildTar(f, stamp) }
+            isSevenZ(f) -> ZipCrypto.wrapZipIo { buildSevenZ(f, stamp) }
+            isRar(f) -> ZipCrypto.wrapZipIo { buildRar(f, stamp) }
+            else -> ZipCrypto.wrapZipIo { buildZip(f, stamp) }
         }
         cache[archive] = idx
         while (cache.size > 4) cache.remove(cache.keys.first())
@@ -334,6 +337,92 @@ class ZipFileSystem : FileSystem {
         return Index(stamp, dirs, all, names, emptyMap(), emptySet())
     }
 
+    private fun buildSevenZ(f: File, stamp: Long): Index {
+        val root = FsPath.zipRoot(f.path)
+        val dirs = HashMap<String, MutableList<FileEntry>>().apply { put("", mutableListOf()) }
+        val all = HashMap<String, FileEntry>()
+        val names = HashMap<String, String>()
+        fun ensureDir(inner: String, time: Long) {
+            val missing = ArrayList<String>()
+            var cur = inner
+            while (cur.isNotEmpty() && cur !in all) { missing += cur; cur = cur.substringBeforeLast('/', "") }
+            for (d in missing.asReversed()) {
+                val parent = d.substringBeforeLast('/', "")
+                val e = FileEntry(FsPath.child(root, d), d.substringAfterLast('/'), true, modified = time.coerceAtLeast(0))
+                all[d] = e
+                dirs.getOrPut(parent) { mutableListOf() }.add(e)
+                dirs.getOrPut(d) { mutableListOf() }
+            }
+        }
+        var entryCount = 0
+        SevenZFile.builder().setFile(f).get().use { sz ->
+            for (ze in sz.entries) {
+                if (++entryCount > MAX_ENTRIES) throw IOException("This archive has too many entries to browse ($entryCount)")
+                val rawName = ze.name ?: continue
+                val inner = FileInfo.safeZipEntryPath(rawName) ?: continue
+                val time = if (ze.hasLastModifiedDate) ze.lastModifiedDate.time else 0L
+                if (ze.isDirectory) {
+                    ensureDir(inner, time)
+                } else if (inner !in all) {
+                    val parent = inner.substringBeforeLast('/', "")
+                    ensureDir(parent, time)
+                    if (all[parent]?.isDir != false) {
+                        val e = FileEntry(FsPath.child(root, inner), inner.substringAfterLast('/'), false, size = ze.size.coerceAtLeast(0), modified = time.coerceAtLeast(0))
+                        all[inner] = e
+                        names[inner] = rawName
+                        dirs.getOrPut(parent) { mutableListOf() }.add(e)
+                    }
+                }
+            }
+        }
+        return Index(stamp, dirs, all, names, emptyMap(), emptySet())
+    }
+
+    private fun buildRar(f: File, stamp: Long): Index {
+        val root = FsPath.zipRoot(f.path)
+        val dirs = HashMap<String, MutableList<FileEntry>>().apply { put("", mutableListOf()) }
+        val all = HashMap<String, FileEntry>()
+        val names = HashMap<String, String>()
+        fun ensureDir(inner: String, time: Long) {
+            val missing = ArrayList<String>()
+            var cur = inner
+            while (cur.isNotEmpty() && cur !in all) { missing += cur; cur = cur.substringBeforeLast('/', "") }
+            for (d in missing.asReversed()) {
+                val parent = d.substringBeforeLast('/', "")
+                val e = FileEntry(FsPath.child(root, d), d.substringAfterLast('/'), true, modified = time.coerceAtLeast(0))
+                all[d] = e
+                dirs.getOrPut(parent) { mutableListOf() }.add(e)
+                dirs.getOrPut(d) { mutableListOf() }
+            }
+        }
+        var entryCount = 0
+        RarArchive(f).use { rar ->
+            var fh = rar.nextFileHeader()
+            while (fh != null) {
+                if (++entryCount > MAX_ENTRIES) throw IOException("This archive has too many entries to browse ($entryCount)")
+                val rawName = fh.fileName.replace('\\', '/')
+                val inner = FileInfo.safeZipEntryPath(rawName)
+                if (inner != null) {
+                    val time = fh.mTime?.time ?: 0L
+                    if (fh.isDirectory) {
+                        ensureDir(inner, time)
+                    } else if (inner !in all) {
+                        val parent = inner.substringBeforeLast('/', "")
+                        ensureDir(parent, time)
+                        if (all[parent]?.isDir != false) {
+                            val e = FileEntry(FsPath.child(root, inner), inner.substringAfterLast('/'), false, size = fh.fullUnpackSize.coerceAtLeast(0), modified = time.coerceAtLeast(0), isEncrypted = fh.isEncrypted)
+                            all[inner] = e
+                            names[inner] = fh.fileName
+                            dirs.getOrPut(parent) { mutableListOf() }.add(e)
+                        }
+                    }
+                }
+                fh = rar.nextFileHeader()
+            }
+        }
+        return Index(stamp, dirs, all, names, emptyMap(), emptySet())
+    }
+
     override fun list(path: String): List<FileEntry> {
         val (archive, inner) = split(path)
         return index(archive).dirs[inner] ?: throw IOException("This folder doesn't exist in the archive")
@@ -352,6 +441,52 @@ class ZipFileSystem : FileSystem {
         val idx = index(archive)
         val name = idx.names[inner] ?: throw IOException("${FsPath.name(path)} isn't a file in the archive")
         val archiveSize = f.length()
+        if (isSevenZ(f)) {
+            val entrySize = idx.all[inner]?.size ?: -1L
+            val limit = if (entrySize >= 0L) minOf(entrySize, MAX_ENTRY_BYTES) else MAX_ENTRY_BYTES
+            val sz = ZipCrypto.wrapZipIo { SevenZFile.builder().setFile(f).get() }
+            try {
+                var ze = sz.nextEntry
+                while (ze != null) {
+                    if (ze.name == name) {
+                        val raw = sz.getInputStream(ze)
+                        val bounded = BoundedInputStream(raw, limit, FsPath.name(path), archiveSize, STREAM_EXTRACT_LIMITS)
+                        return object : FilterInputStream(bounded.buffered(64 * 1024)) {
+                            override fun close() { try { super.close() } finally { sz.close() } }
+                        }
+                    }
+                    ze = sz.nextEntry
+                }
+                sz.close()
+                throw IOException("${FsPath.name(path)} is missing from the archive")
+            } catch (e: Exception) {
+                runCatching { sz.close() }
+                throw if (e is IOException) e else IOException("Can't read ${FsPath.name(path)}: ${e.message}", e)
+            }
+        }
+        if (isRar(f)) {
+            val entrySize = idx.all[inner]?.size ?: -1L
+            val limit = if (entrySize >= 0L) minOf(entrySize, MAX_ENTRY_BYTES) else MAX_ENTRY_BYTES
+            val rar = ZipCrypto.wrapZipIo { RarArchive(f) }
+            try {
+                var fh = rar.nextFileHeader()
+                while (fh != null) {
+                    if (fh.fileName == name) {
+                        val raw = rar.getInputStream(fh)
+                        val bounded = BoundedInputStream(raw, limit, FsPath.name(path), archiveSize, STREAM_EXTRACT_LIMITS)
+                        return object : FilterInputStream(bounded.buffered(64 * 1024)) {
+                            override fun close() { try { super.close() } finally { rar.close() } }
+                        }
+                    }
+                    fh = rar.nextFileHeader()
+                }
+                rar.close()
+                throw IOException("${FsPath.name(path)} is missing from the archive")
+            } catch (e: Exception) {
+                runCatching { rar.close() }
+                throw if (e is IOException) e else IOException("Can't read ${FsPath.name(path)}: ${e.message}", e)
+            }
+        }
         if (isTar(f)) {
             val entrySize = idx.all[inner]?.size ?: -1L
             val limit = if (entrySize >= 0L) minOf(entrySize, MAX_ENTRY_BYTES) else MAX_ENTRY_BYTES
@@ -483,6 +618,10 @@ class ZipFileSystem : FileSystem {
             return n.endsWith(".tar.gz") || n.endsWith(".tgz") || n.endsWith(".tar")
         }
 
+        fun isSevenZ(f: File): Boolean = f.name.lowercase().endsWith(".7z")
+
+        fun isRar(f: File): Boolean = f.name.lowercase().endsWith(".rar")
+
         fun isGz(f: File): Boolean {
             val n = f.name.lowercase()
             return n.endsWith(".tar.gz") || n.endsWith(".tgz")
@@ -499,6 +638,42 @@ class ZipFileSystem : FileSystem {
          * encryption flag of [f]. Throws only [IOException] for unreadable archives.
          */
         fun summary(f: File, maxListed: Int = 3000): ZipSummary {
+            if (isSevenZ(f)) {
+                return ZipCrypto.wrapZipIo {
+                    val listed = ArrayList<Triple<String, Long, Boolean>>()
+                    var count = 0
+                    var bytes = 0L
+                    SevenZFile.builder().setFile(f).get().use { sz ->
+                        for (ze in sz.entries) {
+                            if (++count > MAX_ENTRIES) throw IOException("This archive has too many entries to browse ($count)")
+                            val s = ze.size.coerceAtLeast(0)
+                            bytes = if (Long.MAX_VALUE - bytes < s) Long.MAX_VALUE else bytes + s
+                            if (listed.size < maxListed) listed += Triple(ze.name.orEmpty(), ze.size, ze.isDirectory)
+                        }
+                    }
+                    ZipSummary(listed, count, bytes, encrypted = false)
+                }
+            }
+            if (isRar(f)) {
+                return ZipCrypto.wrapZipIo {
+                    val listed = ArrayList<Triple<String, Long, Boolean>>()
+                    var count = 0
+                    var bytes = 0L
+                    var encrypted = false
+                    RarArchive(f).use { rar ->
+                        var fh = rar.nextFileHeader()
+                        while (fh != null) {
+                            if (++count > MAX_ENTRIES) throw IOException("This archive has too many entries to browse ($count)")
+                            if (fh.isEncrypted) encrypted = true
+                            val s = fh.fullUnpackSize.coerceAtLeast(0)
+                            bytes = if (Long.MAX_VALUE - bytes < s) Long.MAX_VALUE else bytes + s
+                            if (listed.size < maxListed) listed += Triple(fh.fileName.replace('\\', '/'), fh.fullUnpackSize, fh.isDirectory)
+                            fh = rar.nextFileHeader()
+                        }
+                    }
+                    ZipSummary(listed, count, bytes, encrypted = encrypted)
+                }
+            }
             if (isTar(f)) {
                 return ZipCrypto.wrapZipIo {
                     val listed = ArrayList<Triple<String, Long, Boolean>>()

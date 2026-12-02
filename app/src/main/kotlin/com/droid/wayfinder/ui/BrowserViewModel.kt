@@ -165,7 +165,9 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
         )
     } else null
     private val servers = ServerStore(app)
+    private val privilegedAccess = com.droid.wayfinder.data.PrivilegedAccessManager()
     private val smb = SmbFileSystem(servers)
+    private val sftp = com.droid.wayfinder.data.SftpFileSystem(servers)
     private val dav = WebDavFileSystem(servers)
     private val ftp = FtpFileSystem(servers)
     private var safMounts: List<SafMount> = settings.safMounts
@@ -183,8 +185,9 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
     private val trash = TrashManager(File(primary, ".Wayfinder-Trash"))
     private val discovery = NetworkDiscovery(app, viewModelScope)
     private val repo = FileRepository(
-        LocalFileSystem(), smb, trash, networkRoot = { networkEntries() },
+        com.droid.wayfinder.data.PrivilegedLocalFileSystem(LocalFileSystem(), privilegedAccess), smb, trash, networkRoot = { networkEntries() },
         byScheme = mapOf(
+            "sftp" to sftp,
             "dav" to dav, "davs" to dav, "ftp" to ftp, "ftps" to ftp,
             RemoteUri.SAF_SCHEME to saf, RemoteUri.GDRIVE_SCHEME to gdrive,
             RemoteUri.ONEDRIVE_SCHEME to onedrive,
@@ -2180,11 +2183,12 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
         }
     }
 
-    /** Local archives (.zip, .tar.gz, .tgz, .tar) open as read-only folders (archives inside archives aren't supported). */
+    /** Local archives (.zip, .tar.gz, .tgz, .tar, .7z, .rar) open as read-only folders (archives inside archives aren't supported). */
     fun isBrowsableArchive(e: FileEntry): Boolean {
         if (e.isDir || !FsPath.isLocalFile(e.path)) return false
         val n = e.name.lowercase()
-        return n.endsWith(".zip") || n.endsWith(".tar.gz") || n.endsWith(".tgz") || n.endsWith(".tar")
+        return n.endsWith(".zip") || n.endsWith(".tar.gz") || n.endsWith(".tgz") || n.endsWith(".tar") ||
+            n.endsWith(".7z") || n.endsWith(".rar")
     }
 
     fun isBrowsableZip(e: FileEntry) = isBrowsableArchive(e)
@@ -4254,6 +4258,7 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
 
     private fun liveFs(proto: Protocol): RemoteFileSystem = when {
         proto == Protocol.SMB -> smb
+        proto.isSftp -> sftp
         proto.isWebDav -> dav
         else -> ftp
     }
@@ -4279,6 +4284,7 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
         val creds = CredentialProvider { cred }
         val fs: RemoteFileSystem = when {
             addr.protocol == Protocol.SMB -> SmbFileSystem(creds)
+            addr.protocol.isSftp -> com.droid.wayfinder.data.SftpFileSystem(creds)
             addr.protocol.isWebDav -> WebDavFileSystem(creds)
             else -> FtpFileSystem(creds)
         }
@@ -5872,6 +5878,178 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             cur = cur.parentFile
         }
         return false
+    }
+
+    // ---------------------------------------------------------------- Embedded Terminal, Text Editor, Storage Analyzer, Shizuku/Root
+
+    private var terminalJob: Job? = null
+    private var terminalLineSeq = 0L
+
+    private fun resolveTerminalCwd(): String {
+        val activePath = _state.value.active.path
+        return when {
+            FsPath.isLocalFile(activePath) && File(activePath).isDirectory -> activePath
+            activePath.startsWith("sftp://") -> activePath
+            else -> primary
+        }
+    }
+
+    fun toggleTerminal() {
+        val currentlyOpen = _state.value.terminal.open
+        if (!currentlyOpen) {
+            refreshPrivilegedAccess(probeRoot = false)
+            val cwd = resolveTerminalCwd()
+            _state.update { it.copy(terminal = it.terminal.copy(open = true, cwd = cwd)) }
+        } else {
+            _state.update { it.copy(terminal = it.terminal.copy(open = false)) }
+        }
+    }
+
+    fun closeTerminal() {
+        _state.update { it.copy(terminal = it.terminal.copy(open = false)) }
+    }
+
+    fun toggleTerminalExpand() {
+        _state.update { it.copy(terminal = it.terminal.copy(expanded = !it.terminal.expanded)) }
+    }
+
+    fun toggleTerminalPrivileged() {
+        _state.update { it.copy(terminal = it.terminal.copy(usePrivileged = !it.terminal.usePrivileged)) }
+    }
+
+    fun clearTerminal() {
+        _state.update { it.copy(terminal = it.terminal.copy(lines = emptyList())) }
+    }
+
+    fun cancelTerminalCommand() {
+        terminalJob?.cancel()
+        terminalJob = null
+        _state.update { s ->
+            s.copy(
+                terminal = s.terminal.copy(
+                    running = false,
+                    lines = (s.terminal.lines + com.droid.wayfinder.data.TerminalLine(++terminalLineSeq, "^C", com.droid.wayfinder.data.TerminalLineKind.Info))
+                        .takeLast(com.droid.wayfinder.data.TerminalEngine.MAX_LINES),
+                ),
+            )
+        }
+    }
+
+    fun runTerminalCommand(command: String) {
+        val trimmed = command.trim()
+        if (trimmed.isEmpty()) return
+        terminalJob?.cancel()
+        val startCwd = _state.value.terminal.cwd
+        val usePriv = _state.value.terminal.usePrivileged && privilegedAccess.activeBackend() != com.droid.wayfinder.data.PrivilegedBackend.None
+        val promptPrefix = if (usePriv && !startCwd.startsWith("sftp://")) "# " else "$ "
+        _state.update { s ->
+            val newHistory = (s.terminal.history.filterNot { it == trimmed } + trimmed).takeLast(100)
+            val newLines = (s.terminal.lines + com.droid.wayfinder.data.TerminalLine(++terminalLineSeq, "$promptPrefix$trimmed", com.droid.wayfinder.data.TerminalLineKind.Command))
+                .takeLast(com.droid.wayfinder.data.TerminalEngine.MAX_LINES)
+            s.copy(terminal = s.terminal.copy(running = true, history = newHistory, lines = newLines))
+        }
+        terminalJob = viewModelScope.launch(Dispatchers.IO) {
+            val privRunner: ((String) -> Pair<Int, String>)? = if (usePriv) { cmd -> privilegedAccess.runShell(cmd) } else null
+            val result = com.droid.wayfinder.data.TerminalEngine.execute(startCwd, trimmed, sftp = sftp, privilegedRunner = privRunner)
+            val outLines = result.output.trimEnd('\n').takeIf { it.isNotEmpty() }?.split('\n')?.map { line ->
+                com.droid.wayfinder.data.TerminalLine(
+                    ++terminalLineSeq,
+                    line,
+                    if (result.exitCode != 0) com.droid.wayfinder.data.TerminalLineKind.Error else com.droid.wayfinder.data.TerminalLineKind.Output,
+                )
+            }.orEmpty()
+            _state.update { s ->
+                s.copy(
+                    terminal = s.terminal.copy(
+                        running = false,
+                        cwd = result.newCwd ?: s.terminal.cwd,
+                        lines = (s.terminal.lines + outLines).takeLast(com.droid.wayfinder.data.TerminalEngine.MAX_LINES),
+                    ),
+                )
+            }
+            if (result.newCwd != null && FsPath.isLocalFile(result.newCwd)) {
+                navigate(result.newCwd)
+            } else {
+                refresh()
+            }
+        }
+    }
+
+    fun openTextEditor(path: String? = null) {
+        val target = path ?: _state.value.active.selectedEntries(_state.value.showHidden).firstOrNull { !it.isDir }?.path
+        if (target == null) {
+            toast("Select a file to edit")
+            return
+        }
+        showDialog(Dialog.TextEditor(target, readOnly = FsPath.isReadOnly(target)))
+    }
+
+    suspend fun loadFileText(path: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val maxBytes = 2 * 1024 * 1024
+            repo.fs(path).openInput(path).use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    total += n
+                    if (total > maxBytes) throw java.io.IOException("File is larger than 2 MB (too large for built-in editor)")
+                    buf.write(chunk, 0, n)
+                }
+                buf.toString(Charsets.UTF_8.name())
+            }
+        }
+    }
+
+    suspend fun saveFileText(path: String, text: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            repo.fs(path).openOutput(path).use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+        }.onSuccess {
+            refresh()
+        }
+    }
+
+    fun openStorageAnalyzer(path: String? = null) {
+        val candidate = path ?: _state.value.active.path
+        val target = if (FsPath.isLocalFile(candidate) && File(candidate).isDirectory) candidate else primary
+        showDialog(Dialog.StorageAnalyzer(target))
+    }
+
+    fun refreshPrivilegedAccess(probeRoot: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val backend = privilegedAccess.detectBackend(probeRoot = probeRoot)
+            _state.update { it.copy(privilegedBackend = backend) }
+            if (probeRoot) {
+                val msg = when (backend) {
+                    com.droid.wayfinder.data.PrivilegedBackend.Shizuku -> "Shizuku privileged access active"
+                    com.droid.wayfinder.data.PrivilegedBackend.Root -> "Root (su) privileged access active"
+                    com.droid.wayfinder.data.PrivilegedBackend.None -> "No Shizuku or Root access detected"
+                }
+                toast(msg)
+            }
+        }
+    }
+
+    fun requestShizukuOrRoot() {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (privilegedAccess.isShizukuAlive()) {
+                if (privilegedAccess.isShizukuGranted()) {
+                    _state.update { it.copy(privilegedBackend = com.droid.wayfinder.data.PrivilegedBackend.Shizuku) }
+                    toast("Shizuku access is already granted")
+                } else {
+                    privilegedAccess.requestShizukuPermission()
+                    toast("Requested Shizuku permission")
+                }
+            } else {
+                refreshPrivilegedAccess(probeRoot = true)
+            }
+        }
     }
 }
 

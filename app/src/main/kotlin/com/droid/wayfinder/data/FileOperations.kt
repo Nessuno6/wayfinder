@@ -690,6 +690,8 @@ class FileOperations(
             archiveName.endsWith(".tgz", ignoreCase = true) -> archiveName.dropLast(4)
             archiveName.endsWith(".tar", ignoreCase = true) -> archiveName.dropLast(4)
             archiveName.endsWith(".zip", ignoreCase = true) -> archiveName.dropLast(4)
+            archiveName.endsWith(".7z", ignoreCase = true) -> archiveName.dropLast(3)
+            archiveName.endsWith(".rar", ignoreCase = true) -> archiveName.dropLast(4)
             else -> archiveName.substringBeforeLast('.', archiveName)
         }
         val useLocalStage = FsPath.isLocal(destDir) && FileRepository.localTestOverride == null
@@ -717,6 +719,18 @@ class FileOperations(
         val isTar = archiveName.endsWith(".tar.gz", ignoreCase = true) ||
             archiveName.endsWith(".tgz", ignoreCase = true) ||
             archiveName.endsWith(".tar", ignoreCase = true)
+        val isSevenZ = archiveName.endsWith(".7z", ignoreCase = true)
+        val isRar = archiveName.endsWith(".rar", ignoreCase = true)
+
+        if (isSevenZ || isRar) {
+            try {
+                extractExpandedArchive(zipPath, isSevenZ, workDir, workCanonical, total, limits, onProgress)
+                return commitWorkDir()
+            } catch (t: Throwable) {
+                runCatching { fs.delete(workDir) }
+                throw t
+            }
+        }
 
         if (isTar) {
             try {
@@ -968,6 +982,93 @@ class FileOperations(
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun extractExpandedArchive(
+        archivePath: String, isSevenZ: Boolean, outDir: String, outCanonical: String?, total: Long,
+        limits: ExtractLimits, onProgress: (Progress) -> Unit,
+    ) {
+        val fs = repo.fs(outDir)
+        val localKernelCheck = FsPath.isLocal(outDir) && FileRepository.localTestOverride == null
+        val foldCase = !localKernelCheck
+        var state = Progress("Extracting", 0, total)
+        var entries = 0
+        var written = 0L
+        val seenFiles = HashSet<String>()
+        val seenDirs = HashSet<String>()
+        var stagedFile: File? = null
+        val archiveFile = if (FsPath.isLocalFile(archivePath)) {
+            File(archivePath)
+        } else {
+            val tmp = File(stagingDir(), "arch-${System.nanoTime()}.${if (isSevenZ) "7z" else "rar"}")
+            repo.fs(archivePath).openInput(archivePath).use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            stagedFile = tmp
+            tmp
+        }
+        try {
+            suspend fun writeEntry(rawName: String, isDir: Boolean, stream: java.io.InputStream?) {
+                check()
+                if (++entries > limits.maxEntries) throw IOException("This archive has too many entries (over ${limits.maxEntries})")
+                val rel = FileInfo.safeZipEntryPath(rawName.replace('\\', '/'))
+                if (rel == null && rawName.replace('\\', '/').split('/').any { it == ".." }) {
+                    throw IOException("Unsafe path in archive: $rawName")
+                }
+                if (rel == null) return
+                val segs = rel.split('/')
+                val target = FsPath.child(outDir, rel)
+                if (outCanonical != null && !File(target).canonicalPath.startsWith(outCanonical)) {
+                    throw IOException("Unsafe path in archive: $rawName")
+                }
+                recordNormalizedEntryPath(rel, isDir, seenFiles, seenDirs, caseInsensitive = foldCase)
+                if (isDir) {
+                    ensureExtractDir(outDir, target, rel, localKernelCheck)
+                } else if (stream != null) {
+                    FsPath.parent(target)?.let { ensureExtractDir(outDir, it, rel, localKernelCheck) }
+                    checkLocalExtractFileTarget(target, rel, localKernelCheck)
+                    fs.openOutput(target).useCommit { out ->
+                        val buf = ByteArray(128 * 1024)
+                        while (true) {
+                            check()
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            written += n
+                            limits.check(written, total)
+                            out.write(buf, 0, n)
+                            state = state.copy(doneBytes = (state.doneBytes + n / 2).coerceAtMost(total), current = segs.last())
+                            onProgress(state)
+                        }
+                    }
+                }
+            }
+            if (isSevenZ) {
+                org.apache.commons.compress.archivers.sevenz.SevenZFile.builder().setFile(archiveFile).get().use { sz ->
+                    var ze = sz.nextEntry
+                    while (ze != null) {
+                        val name = ze.name
+                        if (name != null) {
+                            writeEntry(name, ze.isDirectory, if (ze.isDirectory) null else sz.getInputStream(ze))
+                        }
+                        ze = sz.nextEntry
+                    }
+                }
+            } else {
+                com.github.junrar.Archive(archiveFile).use { rar ->
+                    var fh = rar.nextFileHeader()
+                    while (fh != null) {
+                        writeEntry(fh.fileName, fh.isDirectory, if (fh.isDirectory) null else rar.getInputStream(fh))
+                        fh = rar.nextFileHeader()
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("Couldn't extract archive: ${e.message ?: "unsupported format"}", e)
+        } finally {
+            stagedFile?.delete()
         }
     }
 

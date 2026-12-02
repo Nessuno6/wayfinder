@@ -151,6 +151,20 @@ fun Dialogs(vm: BrowserViewModel, s: AppState) {
         Dialog.About -> AboutDialog(vm::dismissDialog)
         Dialog.DefaultHandler -> DefaultHandlerDialog(vm::dismissDialog)
         is Dialog.Settings -> SettingsDialog(vm, s, d.initialSection)
+        is Dialog.TextEditor -> TextEditorDialog(
+            path = d.path,
+            readOnly = d.readOnly,
+            loadText = vm::loadFileText,
+            saveText = vm::saveFileText,
+            onDismiss = vm::dismissDialog,
+        )
+        is Dialog.StorageAnalyzer -> StorageAnalyzerDialog(
+            rootPath = d.rootPath,
+            displayPath = s.displayPath(d.rootPath),
+            onNavigate = { vm.navigate(it) },
+            onRevealFile = { vm.showInEnclosingFolder(it) },
+            onDismiss = vm::dismissDialog,
+        )
     }
 }
 

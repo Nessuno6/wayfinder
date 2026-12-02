@@ -56,7 +56,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -446,6 +450,7 @@ fun AppRoot(vm: BrowserViewModel) {
                     toasts.show("${e.what} copied")
                 }
                 is UiEvent.NewWindow -> openNewWindowOnDisplay(ctx, e.path, e.targetDisplayId)
+                is UiEvent.NewFloatingWindow -> openFloatingWindow(ctx, e.path)
                 is UiEvent.LaunchTransferredTabWindow -> openTransferredTabWindow(ctx, e)
                 is UiEvent.OpenExternalUrl -> {
                     val uri = runCatching { android.net.Uri.parse(e.url) }.getOrNull()
@@ -1109,11 +1114,11 @@ fun AppRoot(vm: BrowserViewModel) {
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            OneUiPillAction(R.drawable.ic_oneui_utilities, "Terminal (Ctrl+`)") { vm.toggleTerminal() }
-                            OneUiPillAction(R.drawable.ic_oneui_storage, "Storage Analyzer (Ctrl+Shift+U)") { vm.openStorageAnalyzer() }
-                            OneUiPillAction(R.drawable.ic_oneui_connections, "Connect Server / SFTP (Ctrl+Shift+K)") { vm.showConnectDialog() }
+                            OneUiPillAction(Icons.Outlined.Terminal, "Terminal (Ctrl+`)") { vm.toggleTerminal() }
+                            OneUiPillAction(Icons.Outlined.PieChart, "Storage Analyzer (Ctrl+Shift+U)") { vm.openStorageAnalyzer() }
+                            OneUiPillAction(Icons.Outlined.Dns, "Connect Server / SFTP (Ctrl+Shift+K)") { vm.showConnectDialog() }
                             OneUiPillAction(
-                                R.drawable.ic_oneui_shield,
+                                Icons.Outlined.Shield,
                                 "Privileged Access (${s.privilegedBackend.label})",
                                 active = s.privilegedBackend != com.droid.wayfinder.data.PrivilegedBackend.None,
                             ) { vm.requestShizukuOrRoot() }
@@ -1999,23 +2004,53 @@ private fun shareFiles(
 
 @Composable
 private fun OneUiPillAction(
-    iconRes: Int,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     active: Boolean = false,
     onClick: () -> Unit,
 ) {
     val c = OneUi.colors
+    val cs = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .size(OneUiDimens.ActionSlot)
+            .background(if (active) cs.secondaryContainer else Color.Transparent, OneUiShapes.Capsule)
             .recoilClickable(kind = RecoilKind.Button, shape = OneUiShapes.Capsule, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(iconRes),
+            imageVector = icon,
             contentDescription = contentDescription,
             modifier = Modifier.size(20.dp),
             tint = if (active) c.accent else c.onSurface,
         )
+    }
+}
+
+private fun openFloatingWindow(ctx: Context, path: String?) {
+    val intent = Intent(ctx, MainActivity::class.java)
+        .addFlags(
+            Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                Intent.FLAG_ACTIVITY_NEW_TASK,
+        )
+        .putExtra(BrowserViewModel.EXTRA_NEW_WINDOW, true)
+    if (path != null) intent.putExtra(BrowserViewModel.EXTRA_PATH, path)
+    com.droid.wayfinder.IntentGuard.sign(ctx, intent)
+    val dm = ctx.resources.displayMetrics
+    val w = (dm.widthPixels * 0.65f).toInt().coerceAtLeast(680)
+    val h = (dm.heightPixels * 0.75f).toInt().coerceAtLeast(520)
+    val left = ((dm.widthPixels - w) / 2).coerceAtLeast(0)
+    val top = ((dm.heightPixels - h) / 2).coerceAtLeast(0)
+    val opts = android.app.ActivityOptions.makeBasic()
+    runCatching { opts.setLaunchBounds(android.graphics.Rect(left, top, left + w, top + h)) }
+    runCatching {
+        val m = android.app.ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+        m.invoke(opts, 5) // WINDOWING_MODE_FREEFORM
+    }
+    try {
+        ctx.startActivity(intent, opts.toBundle())
+    } catch (_: Exception) {
+        ctx.startActivity(intent)
     }
 }

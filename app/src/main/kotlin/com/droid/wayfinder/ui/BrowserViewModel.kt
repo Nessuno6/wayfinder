@@ -386,6 +386,8 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             privilegedEnabled = settings.privilegedEnabled,
             terminalDefaultPrivileged = settings.terminalDefaultPrivileged,
             terminal = com.droid.wayfinder.data.TerminalState(usePrivileged = settings.terminalDefaultPrivileged),
+            imageTapOpensQuickLook = settings.imageTapOpensQuickLook,
+            millerLeafGrid = settings.millerLeafGrid,
         )
         privilegedAccess.enabled = settings.privilegedEnabled
         refreshMounts()
@@ -2179,6 +2181,11 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
     fun open(entry: FileEntry, newTab: Boolean = false) {
         // Picker mode: double-clicking a file selects it and returns it to the calling app.
         if (picker != null && picker.mode == com.droid.wayfinder.data.PickerMode.OpenFile && !entry.isDir) { pick(listOf(entry)); return }
+        if (!entry.isDir && entry.kind == FileKind.Image && !newTab && _state.value.imageTapOpensQuickLook) {
+            setSelection(setOf(entry.path), tab.id)
+            _state.update { it.copy(quickLook = entry.path) }
+            return
+        }
         when {
             entry.isDir && newTab -> newTab(entry.path, activate = false)
             entry.isDir -> navigate(entry.path)
@@ -6101,6 +6108,20 @@ class BrowserViewModel(private val app: Application, private val handle: SavedSt
             cleanCaches()
             toast("Thumbnail and archive caches cleared")
         }
+    }
+
+    fun newFloatingWindow(path: String? = null) {
+        emit(UiEvent.NewFloatingWindow(path ?: tab.path))
+    }
+
+    fun setImageTapOpensQuickLook(enabled: Boolean) {
+        settings.imageTapOpensQuickLook = enabled
+        _state.update { it.copy(imageTapOpensQuickLook = enabled) }
+    }
+
+    fun setMillerLeafGrid(grid: Boolean) {
+        settings.millerLeafGrid = grid
+        _state.update { it.copy(millerLeafGrid = grid) }
     }
 }
 

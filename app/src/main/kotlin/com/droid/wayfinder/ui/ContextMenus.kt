@@ -937,6 +937,13 @@ fun tabMenu(
                     enabled = targetTab != null,
                 ) { targetTab?.let { vm.newWindow(it.path) } },
             )
+            add(
+                item(
+                    "Make it a floating window",
+                    Icons.Outlined.PictureInPictureAlt,
+                    enabled = targetTab != null,
+                ) { targetTab?.let { vm.newFloatingWindow(it.path) } },
+            )
             if (otherWindows.isNotEmpty()) {
                 val displayNames = connectedDisplays.associate { it.displayId to it.name }
                 add(

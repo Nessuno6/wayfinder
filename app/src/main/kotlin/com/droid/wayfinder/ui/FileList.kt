@@ -41,6 +41,9 @@ import com.droid.wayfinder.data.RecentsFilter
 import com.droid.wayfinder.data.SearchScope
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -252,6 +255,9 @@ private fun FolderView(vm: BrowserViewModel, s: AppState, tab: TabState, active:
                 PhoneQuickAccessBanner(vm, s.pairedPhone, s.quickAccessAvailable)
             }
         }
+        if (tab.path == FsPath.TRASH_ROOT) {
+            TrashActionBanner(count = visible.size, onEmptyTrash = { vm.emptyTrash() })
+        }
         BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth().then(
                 if (emptyPaneFocusable) {
@@ -274,6 +280,40 @@ private fun FolderView(vm: BrowserViewModel, s: AppState, tab: TabState, active:
                     Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 visible.isEmpty() -> EmptyView(vm, s, tab)
                 else -> EntryList(vm, s, tab, visible, active)
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun TrashActionBanner(count: Int, onEmptyTrash: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = com.droid.wayfinder.ui.theme.OneUiShapes.TileSmall,
+        color = cs.secondaryContainer.copy(alpha = 0.7f),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Outlined.Delete, null, Modifier.size(20.dp), tint = cs.onSecondaryContainer)
+            Column(Modifier.weight(1f)) {
+                Text("Trash", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(
+                    if (count == 0) "Trash is empty" else "$count item${if (count == 1) "" else "s"} in Trash",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(
+                onClick = onEmptyTrash,
+                enabled = count > 0,
+                shape = com.droid.wayfinder.ui.theme.OneUiShapes.Capsule,
+            ) {
+                Text("Empty Trash")
             }
         }
     }
@@ -1560,7 +1600,7 @@ private fun CurrentColumn(vm: BrowserViewModel, s: AppState, tab: TabState, entr
         val info = state.layoutInfo.visibleItemsInfo
         if (idx >= 0 && info.isNotEmpty() && (idx <= info.first().index || idx >= info.last().index)) state.animateScrollToItem((idx - 3).coerceAtLeast(0))
     }
-    Box(Modifier.width(MILLER_W + 20.dp).fillMaxHeight()) {
+    Box(Modifier.width(if (s.millerLeafGrid) 520.dp else MILLER_W + 20.dp).fillMaxHeight()) {
         Box(
             Modifier.fillMaxSize().rubberBand(
                 state = rb,
@@ -1579,6 +1619,66 @@ private fun CurrentColumn(vm: BrowserViewModel, s: AppState, tab: TabState, entr
             when {
                 tab.loading && tab.entries.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp))
                 entries.isEmpty() -> Text("Empty folder", Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                s.millerLeafGrid -> {
+                    val gridState = rememberLazyGridState()
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 112.dp),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(entries, key = { it.path }) { e ->
+                            val selected = e.path in tab.selection
+                            Surface(
+                                shape = com.droid.wayfinder.ui.theme.OneUiShapes.TileSmall,
+                                color = if (selected) cs.secondaryContainer else cs.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .mouseGestures(
+                                        e.path,
+                                        role = Role.Button,
+                                        onClickLabel = e.name,
+                                        onClick = { ctrl, shift, _ ->
+                                            vm.click(e.path, ctrl, shift)
+                                            if (!ctrl && !shift && !e.isDir && e.kind == FileKind.Image && s.imageTapOpensQuickLook) {
+                                                vm.open(e)
+                                            }
+                                        },
+                                        onDoubleClick = { vm.open(e) },
+                                        onSecondary = { off ->
+                                            if (e.path !in tab.selection) vm.setSelection(setOf(e.path), tab.id)
+                                            menu.show(off, fileMenu(vm, vm.state.value, e))
+                                        },
+                                        onLongPress = { off ->
+                                            if (e.path !in tab.selection) vm.setSelection(setOf(e.path), tab.id)
+                                            menu.show(off, fileMenu(vm, vm.state.value, e))
+                                        },
+                                        onMiddle = { if (e.isDir) vm.open(e, newTab = true) },
+                                    ),
+                            ) {
+                                Column(
+                                    Modifier.padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(Modifier.size(72.dp).clip(com.droid.wayfinder.ui.theme.OneUiShapes.Thumb), contentAlignment = Alignment.Center) {
+                                        EntryThumbnail(vm, e, sizePx = 256, iconSize = 36.dp, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    }
+                                    Text(
+                                        e.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) cs.onSecondaryContainer else cs.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 else -> {
                     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(vertical = 4.dp)) {
                         items(entries, key = { it.path }) { e ->

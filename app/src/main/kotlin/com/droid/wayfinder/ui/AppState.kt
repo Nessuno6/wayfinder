@@ -117,6 +117,8 @@ sealed interface UiEvent {
     data object Finish : UiEvent
     /** Open an independent window, optionally at [path] and/or on [targetDisplayId]. */
     data class NewWindow(val path: String?, val targetDisplayId: Int? = null) : UiEvent
+    /** Open an explicit freeform floating window at [path]. */
+    data class NewFloatingWindow(val path: String?) : UiEvent
     /** Spawn a new window adopting a torn/moved tab stored in [com.droid.wayfinder.data.TabTransferRegistry]. */
     data class LaunchTransferredTabWindow(
         val sessionId: String,
@@ -283,6 +285,10 @@ data class AppState(
     val privilegedEnabled: Boolean = true,
     /** Whether the embedded terminal defaults to privileged (`#`) shell when available. */
     val terminalDefaultPrivileged: Boolean = false,
+    /** Whether tapping/opening an image opens Quick Look overview (with prev/next) by default. */
+    val imageTapOpensQuickLook: Boolean = true,
+    /** Whether the right-most (active) column in Miller Columns renders as a thumbnail Grid instead of List. */
+    val millerLeafGrid: Boolean = false,
 ) {
     /** Tabs currently rendered in the tab strip (excludes [detachedTabId] while torn off mid-drag). */
     val visibleTabs: List<TabState>

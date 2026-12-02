@@ -125,6 +125,16 @@ class Settings(context: Context) {
         get() = p.getBoolean("terminalDefaultPrivileged", false)
         set(v) = p.edit().putBoolean("terminalDefaultPrivileged", v).apply()
 
+    /** Whether opening an image opens Quick Look popup overview (with prev/next) by default. */
+    var imageTapOpensQuickLook: Boolean
+        get() = p.getBoolean("imageTapOpensQuickLook", true)
+        set(v) = p.edit().putBoolean("imageTapOpensQuickLook", v).apply()
+
+    /** Whether Miller Columns renders the right-most active column as a thumbnail grid. */
+    var millerLeafGrid: Boolean
+        get() = p.getBoolean("millerLeafGrid", false)
+        set(v) = p.edit().putBoolean("millerLeafGrid", v).apply()
+
     var columnOrder: List<SortKey>
         get() = parseColumnOrder(p.getString("columnOrder", null))
         set(v) = p.edit().putString("columnOrder", normalizeColumnOrder(v).joinToString(",") { it.name }).apply()

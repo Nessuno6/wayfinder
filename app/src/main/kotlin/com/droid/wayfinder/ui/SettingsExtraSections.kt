@@ -326,6 +326,20 @@ fun PowerToolsSettingsSection(vm: BrowserViewModel, s: AppState) {
                     checked = s.freeformQuickLookByDefault,
                     onCheckedChange = vm::setFreeformQuickLookByDefault,
                 )
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
+                OneUiSwitchRow(
+                    title = "Open images in Quick Look overview",
+                    subtitle = "Tapping an image opens the built-in preview popup with previous/next navigation",
+                    checked = s.imageTapOpensQuickLook,
+                    onCheckedChange = vm::setImageTapOpensQuickLook,
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
+                OneUiSwitchRow(
+                    title = "Miller Columns: Grid view in right pane",
+                    subtitle = "Show thumbnails in the right-most column (also accessible by right-clicking or holding the Columns icon)",
+                    checked = s.millerLeafGrid,
+                    onCheckedChange = vm::setMillerLeafGrid,
+                )
             }
         }
 

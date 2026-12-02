@@ -1535,6 +1535,7 @@ private data class ViewToggleOption(
 @Composable
 private fun ViewToggle(vm: BrowserViewModel, mode: ViewMode, dual: Boolean) {
     val cs = MaterialTheme.colorScheme
+    val menu = LocalMenu.current
     val dualTooltip = stringResource(R.string.tooltip_dual_pane)
     val dualDesc = stringResource(R.string.action_dual_pane)
     val toggleDualDesc = stringResource(R.string.action_toggle_dual_pane)
@@ -1543,9 +1544,26 @@ private fun ViewToggle(vm: BrowserViewModel, mode: ViewMode, dual: Boolean) {
             ViewToggleOption(ViewMode.Details, Icons.AutoMirrored.Outlined.ViewList, stringResource(R.string.tooltip_details_view), stringResource(R.string.action_details_view)),
             ViewToggleOption(ViewMode.List, Icons.Outlined.ViewHeadline, stringResource(R.string.action_list_view), stringResource(R.string.action_list_view)),
             ViewToggleOption(ViewMode.Grid, Icons.Outlined.GridView, stringResource(R.string.tooltip_grid_view), stringResource(R.string.action_grid_view)),
-            ViewToggleOption(ViewMode.Columns, Icons.Outlined.ViewColumn, stringResource(R.string.tooltip_columns_view), stringResource(R.string.action_columns_view)),
+            ViewToggleOption(ViewMode.Columns, Icons.Outlined.ViewColumn, stringResource(R.string.tooltip_columns_view) + " (right-click or hold for right-pane layout)", stringResource(R.string.action_columns_view)),
         ).forEach { opt ->
             val sel = opt.mode == mode
+            val isColumns = opt.mode == ViewMode.Columns
+            fun showColumnsMenu(off: androidx.compose.ui.geometry.Offset) {
+                val leafGrid = vm.state.value.millerLeafGrid
+                menu.show(
+                    off,
+                    listOf(
+                        MenuEntry.Item("Right column: List view", Icons.Outlined.ViewHeadline, checked = !leafGrid) {
+                            vm.setMillerLeafGrid(false)
+                            vm.setViewMode(ViewMode.Columns)
+                        },
+                        MenuEntry.Item("Right column: Grid view", Icons.Outlined.GridView, checked = leafGrid) {
+                            vm.setMillerLeafGrid(true)
+                            vm.setViewMode(ViewMode.Columns)
+                        },
+                    ),
+                )
+            }
             ActionTooltip(opt.tooltip) {
                 Box(
                     Modifier.size(width = 48.dp, height = 48.dp)
@@ -1556,7 +1574,20 @@ private fun ViewToggle(vm: BrowserViewModel, mode: ViewMode, dual: Boolean) {
                         }
                         .clip(RoundedCornerShape(24.dp))
                         .background(if (sel) cs.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                        .clickable(role = Role.Tab, onClickLabel = opt.contentDesc) { vm.setViewMode(opt.mode) },
+                        .then(
+                            if (isColumns) {
+                                Modifier.mouseGestures(
+                                    key = "view_columns_toggle",
+                                    role = Role.Tab,
+                                    onClickLabel = opt.contentDesc,
+                                    onClick = { _, _, _ -> vm.setViewMode(ViewMode.Columns) },
+                                    onSecondary = { off -> showColumnsMenu(off) },
+                                    onLongPress = { off -> showColumnsMenu(off) },
+                                )
+                            } else {
+                                Modifier.clickable(role = Role.Tab, onClickLabel = opt.contentDesc) { vm.setViewMode(opt.mode) }
+                            },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) { Icon(opt.icon, opt.contentDesc, Modifier.size(20.dp), tint = if (sel) cs.onSecondaryContainer else cs.onSurfaceVariant) }
             }

@@ -35,3 +35,16 @@
 -keep class org.apache.commons.compress.archivers.zip.* implements org.apache.commons.compress.archivers.zip.ZipExtraField {
     public <init>();
 }
+
+# JSch (SFTP / SSH) instantiates KEX, cipher, MAC, and signature implementations via Class.forName().
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.jcraft.jsch.**
+
+# Shizuku privileged API & reflective newProcess() invocation.
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+
+# Expanded archive handlers (.7z LZMA/XZ and .rar junrar).
+-keep class org.tukaani.xz.** { *; }
+-keep class com.github.junrar.** { *; }
+-dontwarn com.github.junrar.**

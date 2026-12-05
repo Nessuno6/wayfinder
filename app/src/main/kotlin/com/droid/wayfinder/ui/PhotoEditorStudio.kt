@@ -3,7 +3,11 @@
 
 package com.droid.wayfinder.ui
 
+import android.content.Context
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.Canvas
@@ -77,10 +81,29 @@ private enum class ColorTool(val label: String) {
 }
 
 private fun performSliderTick(view: View, strongDetent: Boolean = false) {
+    if (strongDetent) {
+        // Distinct, firm magnetic zero-detent thump via Vibrator (EFFECT_HEAVY_CLICK), with View haptic fallback.
+        val vibrated = runCatching {
+            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (view.context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                view.context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vib != null && vib.hasVibrator()) {
+                vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK))
+                true
+            } else false
+        }.getOrDefault(false)
+        if (!vibrated) {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+        return
+    }
     val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        if (strongDetent) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+        HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
     } else {
-        if (strongDetent) HapticFeedbackConstants.CONTEXT_CLICK else HapticFeedbackConstants.CLOCK_TICK
+        HapticFeedbackConstants.CLOCK_TICK
     }
     view.performHapticFeedback(flag)
 }
@@ -474,6 +497,9 @@ private fun HapticStudioSlider(
 ) {
     val view = LocalView.current
     var lastTickBucket by remember(label) { mutableIntStateOf((value / stepSize).roundToInt()) }
+    // Sticky magnetic deadzone around 0 (~3.5% of total span) so returning to 0 feels crisp and effortless.
+    val zeroStickyHalfWidth = remember(range) { (range.endInclusive - range.start) * 0.035f }
+    val hasZeroCenter = range.start < 0f && range.endInclusive > 0f
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
@@ -500,26 +526,48 @@ private fun HapticStudioSlider(
                 color = if (value != 0f) Color(0xFF82B8FF) else Color(0xFF8E8E93),
             )
         }
-        Slider(
-            value = value,
-            onValueChange = { raw ->
-                val snappedBucket = (raw / stepSize).roundToInt()
-                val snapped = (snappedBucket * stepSize).coerceIn(range.start, range.endInclusive)
-                if (snappedBucket != lastTickBucket) {
-                    val crossedZero = snappedBucket == 0 || (lastTickBucket < 0 && snappedBucket > 0) || (lastTickBucket > 0 && snappedBucket < 0)
-                    performSliderTick(view, strongDetent = crossedZero)
-                    lastTickBucket = snappedBucket
-                }
-                onChange(snapped)
-            },
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color(0xFF3E91FF),
-                inactiveTrackColor = Color(0x33FFFFFF),
-            ),
+        Box(
             modifier = Modifier.fillMaxWidth().height(34.dp),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            if (hasZeroCenter) {
+                // Visual magnetic-zero center notch
+                Box(
+                    modifier = Modifier
+                        .height(14.dp)
+                        .widthIn(min = 2.dp, max = 2.dp)
+                        .background(if (value == 0f) Color(0xFF82B8FF) else Color(0x55FFFFFF)),
+                )
+            }
+            Slider(
+                value = value,
+                onValueChange = { raw ->
+                    val snapped: Float
+                    val snappedBucket: Int
+                    if (hasZeroCenter && kotlin.math.abs(raw) <= zeroStickyHalfWidth) {
+                        // Magnetically stick to 0 inside the sticky zone
+                        snapped = 0f
+                        snappedBucket = 0
+                    } else {
+                        snappedBucket = (raw / stepSize).roundToInt()
+                        snapped = (snappedBucket * stepSize).coerceIn(range.start, range.endInclusive)
+                    }
+                    if (snappedBucket != lastTickBucket) {
+                        val hitZero = snappedBucket == 0
+                        performSliderTick(view, strongDetent = hitZero)
+                        lastTickBucket = snappedBucket
+                    }
+                    onChange(snapped)
+                },
+                valueRange = range,
+                colors = SliderDefaults.colors(
+                    thumbColor = if (value == 0f && hasZeroCenter) Color(0xFF82B8FF) else Color.White,
+                    activeTrackColor = Color(0xFF3E91FF),
+                    inactiveTrackColor = Color(0x33FFFFFF),
+                ),
+                modifier = Modifier.fillMaxWidth().height(34.dp),
+            )
+        }
     }
 }
 

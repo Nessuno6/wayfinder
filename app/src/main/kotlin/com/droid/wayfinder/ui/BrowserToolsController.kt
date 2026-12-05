@@ -131,6 +131,17 @@ internal class BrowserToolsController(private val vm: BrowserViewModel) {
         com.droid.wayfinder.NotepadPluginAlias.sync(vm.app, enabled)
     }
 
+    fun setPhotoViewerPluginEnabled(enabled: Boolean) {
+        vm.settings.photoViewerPluginEnabled = enabled
+        vm._state.update { it.copy(photoViewerPluginEnabled = enabled) }
+        com.droid.wayfinder.PhotoPluginAlias.sync(vm.app, enabled)
+    }
+
+    fun openPhotoViewer(path: String) {
+        val useFreeform = vm._state.value.freeformQuickLookByDefault
+        com.droid.wayfinder.PhotoViewerActivity.launch(vm.app, path = path, freeform = useFreeform)
+    }
+
     fun launchNotepad(path: String? = null) {
         if (path != null && !FsPath.isLocalFile(path)) {
             vm.showDialog(Dialog.TextEditor(path, readOnly = FsPath.isReadOnly(path)))

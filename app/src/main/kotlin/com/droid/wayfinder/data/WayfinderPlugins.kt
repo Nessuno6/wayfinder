@@ -49,6 +49,7 @@ data class UnifiedUpdateReport(
  */
 object WayfinderPluginRegistry {
     const val ID_NOTEPAD = "notepad"
+    const val ID_PHOTO_VIEWER = "photo_viewer"
     const val ID_TERMINAL = "terminal"
     const val ID_STORAGE_ANALYZER = "storage_analyzer"
     const val ID_PRIVILEGED = "privileged"
@@ -67,6 +68,15 @@ object WayfinderPluginRegistry {
                 kind = PluginKind.Bundled,
                 toggleable = true,
                 launchable = true,
+            ),
+            WayfinderPluginInfo(
+                id = ID_PHOTO_VIEWER,
+                name = "Wayfinder Photos",
+                description = "Pro photo & RAW viewer for PNG, JPEG, HEIC, HEIF, AVIF, WebP, TIFF, DNG (Expert RAW), CR2/CR3, NEF, ARW, and RAF with EXIF metadata and PNG/JPEG/WebP converter.",
+                version = appVer,
+                kind = PluginKind.Bundled,
+                toggleable = true,
+                launchable = false,
             ),
             WayfinderPluginInfo(
                 id = ID_TERMINAL,

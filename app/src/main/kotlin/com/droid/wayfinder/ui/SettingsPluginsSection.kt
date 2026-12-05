@@ -246,12 +246,14 @@ private fun PluginRow(
 
     val enabled = when (plugin.id) {
         WayfinderPluginRegistry.ID_NOTEPAD -> s.notepadPluginEnabled
+        WayfinderPluginRegistry.ID_PHOTO_VIEWER -> s.photoViewerPluginEnabled
         WayfinderPluginRegistry.ID_PRIVILEGED -> s.privilegedEnabled
         else -> true
     }
 
     val iconRes = when (plugin.id) {
         WayfinderPluginRegistry.ID_NOTEPAD -> OneUiIcons.Document
+        WayfinderPluginRegistry.ID_PHOTO_VIEWER -> OneUiIcons.Gallery
         WayfinderPluginRegistry.ID_STORAGE_ANALYZER -> OneUiIcons.Storage
         WayfinderPluginRegistry.ID_PRIVILEGED -> OneUiIcons.Connections
         else -> OneUiIcons.Settings
@@ -328,6 +330,7 @@ private fun PluginRow(
                     onCheckedChange = { checked ->
                         when (plugin.id) {
                             WayfinderPluginRegistry.ID_NOTEPAD -> vm.setNotepadPluginEnabled(checked)
+                            WayfinderPluginRegistry.ID_PHOTO_VIEWER -> vm.setPhotoViewerPluginEnabled(checked)
                             WayfinderPluginRegistry.ID_PRIVILEGED -> vm.setPrivilegedEnabled(checked)
                         }
                     },

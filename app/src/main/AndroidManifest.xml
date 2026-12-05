@@ -163,6 +163,41 @@
         </activity-alias>
 
         <activity
+            android:name=".PhotoViewerActivity"
+            android:label="Wayfinder Photos"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:launchMode="standard"
+            android:theme="@style/Theme.Wayfinder"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|layoutDirection">
+            <layout
+                android:gravity="center"
+                android:defaultWidth="1040dp"
+                android:defaultHeight="780dp"
+                android:minWidth="420dp"
+                android:minHeight="340dp" />
+            <property
+                android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
+                android:value="true" />
+        </activity>
+
+        <!-- Optional Wayfinder Photos plugin external handler (toggled via Settings → Plugins). -->
+        <activity-alias
+            android:name=".PhotoViewerIntentAlias"
+            android:label="Wayfinder Photos"
+            android:targetActivity=".PhotoViewerActivity"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
             android:name=".NotepadActivity"
             android:label="Wayfinder Notepad"
             android:exported="false"

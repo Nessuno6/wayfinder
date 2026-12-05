@@ -233,6 +233,13 @@ internal class BrowserNavigationController(private val vm: BrowserViewModel) {
     fun open(entry: FileEntry, newTab: Boolean = false) {
         // Picker mode: double-clicking a file selects it and returns it to the calling app.
         if (vm.picker != null && vm.picker.mode == PickerMode.OpenFile && !entry.isDir) { vm.pick(listOf(entry)); return }
+        if (!entry.isDir && !newTab && vm._state.value.photoViewerPluginEnabled &&
+            FsPath.isLocalFile(entry.path) &&
+            com.droid.wayfinder.data.PhotoFormatEngine.isSupportedPhoto(entry.name)
+        ) {
+            vm.openPhotoViewer(entry.path)
+            return
+        }
         if (!entry.isDir && entry.kind == FileKind.Image && !newTab && vm._state.value.imageTapOpensQuickLook) {
             vm.setSelection(setOf(entry.path), vm.tab.id)
             vm._state.update { it.copy(quickLook = entry.path) }

@@ -300,6 +300,8 @@ data class AppState(
     val millerLeafGrid: Boolean = false,
     /** Whether the optional Wayfinder Notepad plugin (TXT / MD / Code) is enabled. */
     val notepadPluginEnabled: Boolean = true,
+    /** Whether the optional Wayfinder Photos plugin (PNG / DNG / HEIC / HEIF / RAW) is enabled. */
+    val photoViewerPluginEnabled: Boolean = true,
     /** True while checking GitHub Releases for main app + plugin updates. */
     val checkingUpdates: Boolean = false,
     /** Latest unified update check report for Wayfinder + plugins, if checked in this session. */

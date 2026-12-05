@@ -220,6 +220,11 @@ class Settings(context: Context) {
     var notepadPluginEnabled: Boolean
         get() = p.getBoolean("notepadPluginEnabled", true)
         set(v) = p.edit().putBoolean("notepadPluginEnabled", v).apply()
+
+    /** Optional Wayfinder Photos plugin (PNG, HEIC, HEIF, AVIF, DNG & Camera RAW viewer + converter). */
+    var photoViewerPluginEnabled: Boolean
+        get() = p.getBoolean("photoViewerPluginEnabled", true)
+        set(v) = p.edit().putBoolean("photoViewerPluginEnabled", v).apply()
 }
 
 fun normalizeColumnOrder(order: List<SortKey>): List<SortKey> {

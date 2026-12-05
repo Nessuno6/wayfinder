@@ -286,6 +286,22 @@ fun AppRoot(vm: BrowserViewModel) {
                             .focusProperties { canFocus = !anyChildFocused }
                             .focusable(),
                     )
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val isPhoneLayout = maxWidth < 600.dp &&
+                            WindowInsets.captionBar.getTop(LocalDensity.current) == 0 &&
+                            s.picker == null
+                        if (isPhoneLayout) {
+                            SideEffect {
+                                focusState.isCompactViewport = true
+                                focusState.isPreviewViewport = false
+                            }
+                            CompositionLocalProvider(
+                                LocalTouchLongPressSelectsOnly provides true,
+                                LocalOneUiHazeState provides null,
+                            ) {
+                                PhoneShell(vm = vm, s = s, modifier = Modifier.fillMaxSize())
+                            }
+                        } else {
                     Column(
                         Modifier.fillMaxSize().windowInsetsPadding(
                             WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -363,6 +379,8 @@ fun AppRoot(vm: BrowserViewModel) {
                                 }
                             }
                         }
+                    }
+                    }
                     }
                     if (focusState.isCompactViewport && s.compactSidebarOpen) {
                         Box(Modifier.onFocusChanged { focusState.drawerZoneFocused = it.hasFocus }) {

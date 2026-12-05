@@ -354,6 +354,13 @@ private fun PluginRow(
                         onClick = {
                             when (plugin.id) {
                                 WayfinderPluginRegistry.ID_NOTEPAD -> { vm.closeSettings(); vm.launchNotepad(null) }
+                                WayfinderPluginRegistry.ID_PHOTO_VIEWER -> {
+                                    vm.closeSettings()
+                                    ctx.startActivity(
+                                        android.content.Intent(ctx, com.droid.wayfinder.PhotoViewerActivity::class.java)
+                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
                                 WayfinderPluginRegistry.ID_TERMINAL -> { vm.closeSettings(); vm.toggleTerminal() }
                                 WayfinderPluginRegistry.ID_STORAGE_ANALYZER -> { vm.closeSettings(); vm.openStorageAnalyzer() }
                                 else -> plugin.packageName?.let { pkg ->
@@ -362,7 +369,13 @@ private fun PluginRow(
                             }
                         },
                     ) {
-                        Text(if (plugin.id == WayfinderPluginRegistry.ID_NOTEPAD) "Open Notepad" else "Open")
+                        Text(
+                            when (plugin.id) {
+                                WayfinderPluginRegistry.ID_NOTEPAD -> "Open Notepad"
+                                WayfinderPluginRegistry.ID_PHOTO_VIEWER -> "Open RAW Studio"
+                                else -> "Open"
+                            },
+                        )
                     }
                 }
                 if (updateEntry?.updateAvailable == true && updateEntry.release != null) {

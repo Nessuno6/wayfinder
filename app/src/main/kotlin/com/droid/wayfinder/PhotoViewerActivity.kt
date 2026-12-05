@@ -9,14 +9,18 @@ import android.app.HandoffActivityDataRequestInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -32,9 +36,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,8 +50,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -152,6 +163,8 @@ class PhotoViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Request HDR swapchain so Ultra HDR Gainmap & 10-bit/16-bit HDR photos render at peak HDR brightness even while editing.
+        runCatching { window.colorMode = ActivityInfo.COLOR_MODE_HDR }
         @Suppress("DEPRECATION")
         window.statusBarColor = AndroidColor.TRANSPARENT
         @Suppress("DEPRECATION")
@@ -165,24 +178,58 @@ class PhotoViewerActivity : ComponentActivity() {
         val initialPath = intent.getStringExtra(EXTRA_PHOTO_PATH)?.takeIf { it.isNotBlank() }
             ?: intent.data?.takeIf { it.scheme == "file" }?.path
         val initialUri = if (initialPath == null) intent.data else null
+        val launchedStandalone = initialPath == null && initialUri == null
         activePhotoPath = initialPath
         activePhotoName = initialPath?.let { File(it).name }
 
         setContent {
             WayfinderTheme(dark = true) {
-                PhotoViewerContent(
-                    initialPath = initialPath,
-                    initialUri = initialUri,
-                    isMultiWindow = isInMultiWindowMode,
-                    queryName = ::queryDisplayName,
-                    onActivePhotoChanged = { path, name ->
-                        activePhotoPath = path
-                        activePhotoName = name
-                    },
-                    onShareFile = ::shareLocalFile,
-                    onShareUri = ::shareUri,
-                    onClose = { finish() },
-                )
+                var selectedPath by remember { mutableStateOf(initialPath) }
+                var selectedUri by remember { mutableStateOf(initialUri) }
+                var startInEditor by remember { mutableStateOf(intent.action == Intent.ACTION_EDIT) }
+
+                val openDocLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) {
+                        selectedPath = null
+                        selectedUri = uri
+                        startInEditor = true
+                    }
+                }
+
+                if (selectedPath == null && selectedUri == null) {
+                    RawStudioStandaloneHome(
+                        onPickDocument = {
+                            openDocLauncher.launch(arrayOf("image/*", "application/octet-stream"))
+                        },
+                        onSelectLocalPhoto = { file ->
+                            selectedPath = file.absolutePath
+                            selectedUri = null
+                            startInEditor = true
+                        },
+                    )
+                } else {
+                    PhotoViewerContent(
+                        initialPath = selectedPath,
+                        initialUri = selectedUri,
+                        startEditing = startInEditor,
+                        isMultiWindow = isInMultiWindowMode,
+                        queryName = ::queryDisplayName,
+                        onActivePhotoChanged = { path, name ->
+                            activePhotoPath = path
+                            activePhotoName = name
+                        },
+                        onShareFile = ::shareLocalFile,
+                        onShareUri = ::shareUri,
+                        onClose = {
+                            if (launchedStandalone) {
+                                selectedPath = null
+                                selectedUri = null
+                            } else {
+                                finish()
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -238,6 +285,7 @@ class PhotoViewerActivity : ComponentActivity() {
 private fun PhotoViewerContent(
     initialPath: String?,
     initialUri: Uri?,
+    startEditing: Boolean = false,
     isMultiWindow: Boolean,
     queryName: (Uri) -> String?,
     onActivePhotoChanged: (path: String?, name: String) -> Unit,
@@ -259,7 +307,7 @@ private fun PhotoViewerContent(
     var rotationDeg by remember { mutableFloatStateOf(0f) }
     var chromeVisible by remember { mutableStateOf(true) }
     var showInfo by remember { mutableStateOf(false) }
-    var showEditor by remember { mutableStateOf(false) }
+    var showEditor by remember(initialPath, initialUri) { mutableStateOf(startEditing) }
     var adjustments by remember { mutableStateOf(PhotoAdjustments()) }
     var compareOriginal by remember { mutableStateOf(false) }
     var histogram by remember { mutableStateOf<RgbHistogram?>(null) }
@@ -360,78 +408,161 @@ private fun PhotoViewerContent(
 
     androidx.compose.foundation.layout.BoxWithConstraints(rootMod) {
         val isNarrowPhone = maxWidth < 520.dp
-        // Main Photo Canvas with pinch-to-zoom, pan, and double-tap zoom
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { chromeVisible = !chromeVisible },
-                        onDoubleTap = {
-                            if (scale > 1.05f) {
-                                scale = 1f
-                                offset = Offset.Zero
-                            } else {
-                                scale = 2.5f
-                            }
+        val isHdr = decoded?.metadata?.isHdr == true
+
+        Column(Modifier.fillMaxSize()) {
+            // Dedicated Photo Viewport: full screen normally, cleanly occupies the upper room above the docked editor when editing.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(
+                        if (showEditor) {
+                            Modifier
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .padding(top = 64.dp, start = 10.dp, end = 10.dp, bottom = 6.dp)
+                        } else {
+                            Modifier
                         },
                     )
-                }
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        val nextScale = (scale * zoom).coerceIn(1f, 8f)
-                        scale = nextScale
-                        offset = if (nextScale > 1.02f) offset + pan else Offset.Zero
+                    .pointerInput(showEditor) {
+                        detectTapGestures(
+                            onTap = { if (!showEditor) chromeVisible = !chromeVisible },
+                            onDoubleTap = {
+                                if (scale > 1.05f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
+                                }
+                            },
+                        )
                     }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                loading -> CircularProgressIndicator(color = Color(0xFF5FA4FF))
-                error != null -> Column(
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextScale = (scale * zoom).coerceIn(1f, 8f)
+                            scale = nextScale
+                            offset = if (nextScale > 1.02f) offset + pan else Offset.Zero
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    loading -> CircularProgressIndicator(color = Color(0xFF5FA4FF))
+                    error != null -> Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(24.dp),
+                    ) {
+                        OneUiIcon(OneUiIcons.Gallery, null, Modifier.size(48.dp), tint = Color(0xFF848487))
+                        Text(error!!, color = Color(0xFFFF6B61), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    decoded != null -> {
+                        val bmp = decoded!!.bitmap
+                        val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                        val activeAdj = if (compareOriginal) PhotoAdjustments() else adjustments
+                        val gpuEffect = remember(activeAdj, imageBoxSize, isHdr) {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                PhotoEditorEngine.createAgslRenderEffect(
+                                    adj = activeAdj,
+                                    widthPx = imageBoxSize.width.toFloat(),
+                                    heightPx = imageBoxSize.height.toFloat(),
+                                    isHdr = isHdr,
+                                )?.asComposeRenderEffect()
+                            } else null
+                        }
+                        Image(
+                            bitmap = imageBitmap,
+                            contentDescription = displayTitle,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onSizeChanged { imageBoxSize = it }
+                                .graphicsLayer(
+                                    scaleX = scale * (if (!compareOriginal && adjustments.flipH) -1f else 1f),
+                                    scaleY = scale * (if (!compareOriginal && adjustments.flipV) -1f else 1f),
+                                    translationX = offset.x,
+                                    translationY = offset.y,
+                                    rotationZ = rotationDeg,
+                                    renderEffect = gpuEffect,
+                                ),
+                        )
+                    }
+                }
+            }
+
+            // Docked RAW Studio below the photo viewport (never covers the photo!)
+            if (showEditor && decoded != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    OneUiIcon(OneUiIcons.Gallery, null, Modifier.size(48.dp), tint = Color(0xFF848487))
-                    Text(error!!, color = Color(0xFFFF6B61), style = MaterialTheme.typography.bodyLarge)
-                }
-                decoded != null -> {
-                    val bmp = decoded!!.bitmap
-                    val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                    val activeAdj = if (compareOriginal) PhotoAdjustments() else adjustments
-                    val gpuEffect = remember(activeAdj, imageBoxSize) {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                            PhotoEditorEngine.createAgslRenderEffect(
-                                activeAdj,
-                                imageBoxSize.width.toFloat(),
-                                imageBoxSize.height.toFloat(),
-                            )?.asComposeRenderEffect()
-                        } else null
+                    if (toastMsg != null) {
+                        Surface(
+                            shape = OneUiShapes.Capsule,
+                            color = Color(0xE63A3A3D),
+                        ) {
+                            Text(
+                                text = toastMsg!!,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
                     }
-                    Image(
-                        bitmap = imageBitmap,
-                        contentDescription = displayTitle,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .onSizeChanged { imageBoxSize = it }
-                            .graphicsLayer(
-                                scaleX = scale * (if (!compareOriginal && adjustments.flipH) -1f else 1f),
-                                scaleY = scale * (if (!compareOriginal && adjustments.flipV) -1f else 1f),
-                                translationX = offset.x,
-                                translationY = offset.y,
-                                rotationZ = rotationDeg,
-                                renderEffect = gpuEffect,
-                            ),
+                    PhotoEditorStudioPanel(
+                        adjustments = adjustments,
+                        histogram = histogram,
+                        isHdr = isHdr,
+                        compareOriginal = compareOriginal,
+                        exporting = exporting,
+                        canSave = currentFile != null,
+                        onAdjustmentsChange = { adjustments = it; compareOriginal = false },
+                        onAutoEnhance = {
+                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
+                            scope.launch {
+                                val auto = withContext(Dispatchers.Default) { PhotoEditorEngine.autoEnhance(bmp) }
+                                adjustments = auto
+                                compareOriginal = false
+                                toastMsg = "Auto-enhanced"
+                            }
+                        },
+                        onRotate90 = { rotationDeg = (rotationDeg + 90f) % 360f },
+                        onToggleCompare = { compareOriginal = !compareOriginal },
+                        onReset = { adjustments = PhotoAdjustments(); rotationDeg = 0f; compareOriginal = false },
+                        onSaveCopy = { fmt ->
+                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
+                            val file = currentFile ?: return@PhotoEditorStudioPanel
+                            val dir = file.parentFile ?: return@PhotoEditorStudioPanel
+                            exporting = true
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg)
+                                    try {
+                                        PhotoFormatEngine.exportConverted(rendered, file.name, dir, fmt)
+                                    } finally {
+                                        if (rendered !== bmp) rendered.recycle()
+                                    }
+                                }
+                                exporting = false
+                                toastMsg = res.fold(
+                                    onSuccess = { saved -> "Saved ${saved.name}" },
+                                    onFailure = { e -> "Save failed: ${e.message}" },
+                                )
+                            }
+                        },
                     )
                 }
             }
         }
 
-        // Top Floating One UI 9 Glass Header
+        // Top Floating One UI 9 Glass Header (always visible while editing)
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = chromeVisible || showEditor,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -484,6 +615,21 @@ private fun PhotoViewerContent(
                             fontWeight = FontWeight.Bold,
                             color = if (isRaw) Color(0xFFFFC25C) else Color(0xFF82B8FF),
                         )
+                    }
+                    if (isHdr) {
+                        Box(
+                            modifier = Modifier
+                                .clip(OneUiShapes.Capsule)
+                                .background(Color(0xFF00D4AA).copy(alpha = 0.25f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "HDR",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF5CFFE0),
+                            )
+                        }
                     }
                     Text(
                         text = displayTitle,
@@ -563,9 +709,9 @@ private fun PhotoViewerContent(
             }
         }
 
-        // Bottom Controls + Optional EXIF Metadata Glass Card
+        // Bottom Controls + Optional EXIF Metadata Glass Card (hidden when docked RAW Studio is open)
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = chromeVisible && !showEditor,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -591,50 +737,6 @@ private fun PhotoViewerContent(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
-                }
-
-                if (showEditor && decoded != null) {
-                    PhotoEditorStudioPanel(
-                        adjustments = adjustments,
-                        histogram = histogram,
-                        compareOriginal = compareOriginal,
-                        exporting = exporting,
-                        canSave = currentFile != null,
-                        onAdjustmentsChange = { adjustments = it; compareOriginal = false },
-                        onAutoEnhance = {
-                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
-                            scope.launch {
-                                val auto = withContext(Dispatchers.Default) { PhotoEditorEngine.autoEnhance(bmp) }
-                                adjustments = auto
-                                compareOriginal = false
-                                toastMsg = "Auto-enhanced"
-                            }
-                        },
-                        onRotate90 = { rotationDeg = (rotationDeg + 90f) % 360f },
-                        onToggleCompare = { compareOriginal = !compareOriginal },
-                        onReset = { adjustments = PhotoAdjustments(); rotationDeg = 0f; compareOriginal = false },
-                        onSaveCopy = { fmt ->
-                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
-                            val file = currentFile ?: return@PhotoEditorStudioPanel
-                            val dir = file.parentFile ?: return@PhotoEditorStudioPanel
-                            exporting = true
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg)
-                                    try {
-                                        PhotoFormatEngine.exportConverted(rendered, file.name, dir, fmt)
-                                    } finally {
-                                        if (rendered !== bmp) rendered.recycle()
-                                    }
-                                }
-                                exporting = false
-                                toastMsg = res.fold(
-                                    onSuccess = { saved -> "Saved ${saved.name}" },
-                                    onFailure = { e -> "Save failed: ${e.message}" },
-                                )
-                            }
-                        },
-                    )
                 }
 
                 if (showInfo && decoded != null) {
@@ -765,6 +867,7 @@ private fun ExifGlassCard(
                 meta.exposure?.let { ExifChip(it) }
                 meta.iso?.let { ExifChip(it) }
                 meta.dateTaken?.let { ExifChip(it) }
+                meta.colorSpaceName?.let { ExifChip(it) }
             }
             if (usedPreview) {
                 Text(
@@ -786,5 +889,186 @@ private fun ExifChip(text: String) {
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = Color(0xFFE4E4E7))
+    }
+}
+
+/**
+ * Standalone RAW Studio Home screen shown when launched directly from the Android Launcher ("RAW Studio").
+ * Scans recent photos & RAW/DNG captures across DCIM/Camera, DCIM/Expert RAW, Pictures, and Download,
+ * plus offers a system file picker button for any folder or cloud drive.
+ */
+@Composable
+private fun RawStudioStandaloneHome(
+    onPickDocument: () -> Unit,
+    onSelectLocalPhoto: (File) -> Unit,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var recentPhotos by remember { mutableStateOf<List<File>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var rawOnly by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val found = withContext(Dispatchers.IO) {
+            val root = Environment.getExternalStorageDirectory()
+            val dirs = listOf(
+                File(root, "DCIM/Expert RAW"),
+                File(root, "DCIM/Camera"),
+                File(root, "Pictures"),
+                File(root, "Download"),
+            )
+            dirs.filter { it.isDirectory }
+                .flatMap { d -> d.listFiles()?.filter { it.isFile && PhotoFormatEngine.isSupportedPhoto(it.name) }.orEmpty() }
+                .distinctBy { it.absolutePath }
+                .sortedByDescending { it.lastModified() }
+                .take(120)
+        }
+        recentPhotos = found
+        loading = false
+    }
+
+    val displayed = remember(recentPhotos, rawOnly) {
+        if (rawOnly) recentPhotos.filter { PhotoFormatEngine.isRawPhoto(it.name) } else recentPhotos
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF010102))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Standalone App Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "RAW Studio",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+                Text(
+                    text = "HDR & RAW non-destructive photo editor",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF9E9EA4),
+                )
+            }
+            Button(
+                onClick = onPickDocument,
+                shape = OneUiShapes.Capsule,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3E91FF)),
+            ) {
+                Text("Open file", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // Filter Chips: All Photos vs RAW / DNG Only
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterPill("All (${recentPhotos.size})", selected = !rawOnly) { rawOnly = false }
+            val rawCount = remember(recentPhotos) { recentPhotos.count { PhotoFormatEngine.isRawPhoto(it.name) } }
+            FilterPill("RAW / DNG ($rawCount)", selected = rawOnly) { rawOnly = true }
+        }
+
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFF5FA4FF))
+            }
+            displayed.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OneUiIcon(OneUiIcons.Gallery, null, Modifier.size(48.dp), tint = Color(0xFF6E6E74))
+                    Text(
+                        text = if (rawOnly) "No RAW / DNG photos found in DCIM" else "No recent photos found",
+                        color = Color(0xFFA0A0A6),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = onPickDocument, shape = OneUiShapes.Capsule) {
+                        Text("Browse device files")
+                    }
+                }
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 112.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(displayed, key = { it.absolutePath }) { file ->
+                    val isRaw = PhotoFormatEngine.isRawPhoto(file.name)
+                    var thumbModel by remember(file.absolutePath) { mutableStateOf<Any?>(if (isRaw) null else file) }
+                    LaunchedEffect(file.absolutePath, isRaw) {
+                        if (isRaw) {
+                            thumbModel = withContext(Dispatchers.IO) {
+                                PhotoFormatEngine.getOrCreateLowResThumbnail(ctx, file, file.lastModified(), targetPx = 192)
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF17171B))
+                            .clickable { onSelectLocalPhoto(file) },
+                    ) {
+                        if (thumbModel != null) {
+                            coil3.compose.AsyncImage(
+                                model = thumbModel,
+                                contentDescription = file.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                OneUiIcon(OneUiIcons.Gallery, null, Modifier.size(28.dp), tint = Color(0xFF5A5A60))
+                            }
+                        }
+                        if (isRaw) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .clip(OneUiShapes.Capsule)
+                                    .background(Color(0xCCF59E1B))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text("RAW", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color.Black)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(OneUiShapes.Capsule)
+            .background(if (selected) Color(0xFF3E91FF).copy(alpha = 0.28f) else Color(0x18FFFFFF))
+            .border(1.dp, if (selected) Color(0xFF5CA8FF) else Color(0x20FFFFFF), OneUiShapes.Capsule)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) Color.White else Color(0xFFC8C8CE),
+        )
     }
 }

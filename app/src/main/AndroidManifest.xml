@@ -164,8 +164,10 @@
 
         <activity
             android:name=".PhotoViewerActivity"
-            android:label="Wayfinder Photos"
+            android:label="RAW Studio"
             android:exported="false"
+            android:colorMode="hdr"
+            android:taskAffinity="com.droid.wayfinder.rawstudio"
             android:resizeableActivity="true"
             android:launchMode="standard"
             android:theme="@style/Theme.Wayfinder"
@@ -174,6 +176,19 @@
                 android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
                 android:value="true" />
         </activity>
+
+        <!-- Standalone RAW Studio app icon in the Android Launcher / App Drawer. -->
+        <activity-alias
+            android:name=".PhotoStudioLauncherAlias"
+            android:label="RAW Studio"
+            android:targetActivity=".PhotoViewerActivity"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Optional Wayfinder Photos plugin external handler (toggled via Settings → Plugins). -->
         <activity-alias
@@ -184,6 +199,7 @@
             android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:scheme="file" />

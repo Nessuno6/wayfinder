@@ -72,12 +72,12 @@ object WayfinderPluginRegistry {
             ),
             WayfinderPluginInfo(
                 id = ID_PHOTO_VIEWER,
-                name = "Wayfinder Photos & RAW Studio",
-                description = "Pro photo & RAW viewer/editor for PNG, JPEG, HEIC, HEIF, AVIF, WebP, TIFF, DNG (Expert RAW), CR2/CR3, NEF, ARW, and RAF with GPU AGSL non-destructive editing, histogram, presets, EXIF metadata, and converter.",
+                name = "RAW Studio (Photos & HDR Editor)",
+                description = "Standalone & plugin HDR / RAW photo viewer and non-destructive editor (DNG, Expert RAW, HEIF, AVIF, PNG, JPEG, TIFF) with GPU AGSL shader, haptic sliders, live histogram, and Ultra HDR Gainmap export.",
                 version = appVer,
                 kind = PluginKind.Bundled,
                 toggleable = true,
-                launchable = false,
+                launchable = true,
             ),
             WayfinderPluginInfo(
                 id = ID_VIDEO_PLAYER,

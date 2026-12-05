@@ -4,6 +4,8 @@
 package com.droid.wayfinder.data
 
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.Gainmap
 import android.graphics.Matrix
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
@@ -125,6 +127,7 @@ object PhotoEditorEngine {
         uniform float vibrance;
         uniform float saturation;
         uniform float vignette;
+        uniform float maxRange;
 
         half4 main(float2 fragCoord) {
             half4 src = image.eval(fragCoord);
@@ -168,17 +171,24 @@ object PhotoEditorEngine {
                 c *= vFactor;
             }
 
-            c = clamp(c, 0.0, 1.0);
+            // Preserve extended HDR headroom (> 1.0) when editing HDR photos
+            c = clamp(c, 0.0, maxRange);
             return half4(half3(c), src.a);
         }
     """
 
     /**
      * Creates a GPU-accelerated [RenderEffect] using Android 13+ AGSL [RuntimeShader].
+     * When [isHdr] is true, preserves extended-range HDR highlights above 1.0.
      * Returns null on Android 12 and below or when [adj] has no color edits.
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    fun createAgslRenderEffect(adj: PhotoAdjustments, widthPx: Float, heightPx: Float): RenderEffect? {
+    fun createAgslRenderEffect(
+        adj: PhotoAdjustments,
+        widthPx: Float,
+        heightPx: Float,
+        isHdr: Boolean = false,
+    ): RenderEffect? {
         if (!adj.hasColorEdits) return null
         return runCatching {
             val shader = RuntimeShader(AGSL_SHADER)
@@ -194,6 +204,7 @@ object PhotoEditorEngine {
             shader.setFloatUniform("vibrance", adj.vibrance / 100f)
             shader.setFloatUniform("saturation", adj.saturation / 100f)
             shader.setFloatUniform("vignette", adj.vignette / 100f)
+            shader.setFloatUniform("maxRange", if (isHdr) 8.0f else 1.0f)
             RenderEffect.createRuntimeShaderEffect(shader, "image")
         }.getOrNull()
     }
@@ -308,8 +319,8 @@ object PhotoEditorEngine {
         adj: PhotoAdjustments,
         rotationDeg: Float = 0f,
     ): Bitmap {
-        val working = if (rotationDeg % 360f != 0f || adj.flipH || adj.flipV) {
-            val m = Matrix().apply {
+        val transformMatrix = if (rotationDeg % 360f != 0f || adj.flipH || adj.flipV) {
+            Matrix().apply {
                 if (adj.flipH || adj.flipV) {
                     postScale(if (adj.flipH) -1f else 1f, if (adj.flipV) -1f else 1f)
                 }
@@ -317,18 +328,24 @@ object PhotoEditorEngine {
                     postRotate(rotationDeg)
                 }
             }
-            Bitmap.createBitmap(source, 0, 0, source.width, source.height, m, true)
+        } else null
+
+        val working = if (transformMatrix != null) {
+            Bitmap.createBitmap(source, 0, 0, source.width, source.height, transformMatrix, true)
         } else {
             source
         }
 
         if (!adj.hasColorEdits) {
-            return if (working === source) source.copy(Bitmap.Config.ARGB_8888, false) else working
+            val copy = if (working === source) source.copy(source.config ?: Bitmap.Config.ARGB_8888, false) else working
+            attachPreservedGainmap(source, copy, transformMatrix)
+            return copy
         }
 
         val w = working.width
         val h = working.height
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val targetColorSpace = source.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, true, targetColorSpace)
         val row = IntArray(w)
 
         val exposureMul = 2f.pow(adj.exposureEv)
@@ -416,6 +433,27 @@ object PhotoEditorEngine {
             out.setPixels(row, 0, w, 0, y, w, 1)
         }
         if (working !== source) working.recycle()
+        attachPreservedGainmap(source, out, transformMatrix)
         return out
+    }
+
+    /**
+     * Preserves Android 14+ Ultra HDR Gainmap (including rotation/flip transforms) onto [target]
+     * so exporting an edited HDR photo as JPEG outputs a genuine Ultra HDR JPEG.
+     */
+    private fun attachPreservedGainmap(source: Bitmap, target: Bitmap, transformMatrix: Matrix?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (!source.hasGainmap()) return
+        runCatching {
+            val srcGm = source.gainmap ?: return
+            val srcContents = srcGm.gainmapContents
+            val dstContents = if (transformMatrix != null) {
+                Bitmap.createBitmap(srcContents, 0, 0, srcContents.width, srcContents.height, transformMatrix, true)
+            } else {
+                srcContents.copy(srcContents.config ?: Bitmap.Config.ALPHA_8, false)
+            }
+            val dstGm = Gainmap(srcGm, dstContents)
+            target.gainmap = dstGm
+        }
     }
 }

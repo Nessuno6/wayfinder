@@ -35,6 +35,8 @@ data class PhotoMetadata(
     val iso: String? = null,
     val dateTaken: String? = null,
     val isRaw: Boolean = false,
+    val isHdr: Boolean = false,
+    val colorSpaceName: String? = null,
 ) {
     val megapixels: String?
         get() {
@@ -105,6 +107,7 @@ object PhotoFormatEngine {
             val src = ImageDecoder.createSource(file)
             ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_DEFAULT
                 val w = info.size.width
                 val h = info.size.height
                 if (w > maxDimension || h > maxDimension) {
@@ -139,6 +142,8 @@ object PhotoFormatEngine {
             decodedW = finalBitmap.width,
             decodedH = finalBitmap.height,
             exif = exif,
+            isHdr = isHdrBitmap(finalBitmap),
+            colorSpaceName = bitmapColorSpaceLabel(finalBitmap),
         )
         DecodedPhoto(finalBitmap, meta, usedEmbeddedPreview = usedPreview)
     }
@@ -155,6 +160,7 @@ object PhotoFormatEngine {
             val src = ImageDecoder.createSource(context.contentResolver, uri)
             ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_DEFAULT
                 val w = info.size.width
                 val h = info.size.height
                 if (w > maxDimension || h > maxDimension) {
@@ -188,6 +194,8 @@ object PhotoFormatEngine {
             decodedW = finalBitmap.width,
             decodedH = finalBitmap.height,
             exif = exif,
+            isHdr = isHdrBitmap(finalBitmap),
+            colorSpaceName = bitmapColorSpaceLabel(finalBitmap),
         )
         DecodedPhoto(finalBitmap, meta, usedEmbeddedPreview = usedPreview)
     }
@@ -323,6 +331,24 @@ object PhotoFormatEngine {
         }.getOrDefault(bitmap)
     }
 
+    fun isHdrBitmap(bitmap: Bitmap): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bitmap.hasGainmap()) return true
+        if (bitmap.config == Bitmap.Config.RGBA_F16) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && bitmap.config == Bitmap.Config.RGBA_1010102) return true
+        val csName = bitmap.colorSpace?.name.orEmpty()
+        return csName.contains("HLG", ignoreCase = true) ||
+            csName.contains("PQ", ignoreCase = true) ||
+            csName.contains("EXTENDED", ignoreCase = true) ||
+            csName.contains("BT2020", ignoreCase = true)
+    }
+
+    private fun bitmapColorSpaceLabel(bitmap: Bitmap): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bitmap.hasGainmap()) {
+            return "Ultra HDR (Gainmap)"
+        }
+        return bitmap.colorSpace?.name?.takeIf { it.isNotBlank() }
+    }
+
     private fun buildMetadata(
         badge: String,
         isRaw: Boolean,
@@ -330,6 +356,8 @@ object PhotoFormatEngine {
         decodedW: Int,
         decodedH: Int,
         exif: ExifInterface?,
+        isHdr: Boolean = false,
+        colorSpaceName: String? = null,
     ): PhotoMetadata {
         val exifW = exif?.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0) ?: 0
         val exifH = exif?.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0) ?: 0
@@ -371,6 +399,8 @@ object PhotoFormatEngine {
             iso = iso,
             dateTaken = dateTaken,
             isRaw = isRaw,
+            isHdr = isHdr,
+            colorSpaceName = colorSpaceName,
         )
     }
 }

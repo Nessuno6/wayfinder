@@ -18,13 +18,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -50,17 +54,24 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droid.wayfinder.data.NeuralStylePreset
 import com.droid.wayfinder.data.PhotoAdjustments
 import com.droid.wayfinder.data.PhotoEditorEngine
 import com.droid.wayfinder.data.PhotoExportFormat
 import com.droid.wayfinder.data.RgbHistogram
+import com.droid.wayfinder.data.SkyPreset
 import com.droid.wayfinder.ui.theme.OneUiShapes
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class EditorCategory(val label: String) {
     Presets("Presets"),
     Light("Light"),
     Color("Color"),
+    Relight("Relight"),
+    Sky("Sky"),
+    Neural("Neural"),
+    Optics("Optics"),
     Transform("FX & Flip"),
 }
 
@@ -80,9 +91,31 @@ private enum class ColorTool(val label: String) {
     Saturation("Saturation"),
 }
 
+private enum class RelightTool(val label: String) {
+    Strength("Strength"),
+    PosX("Light X"),
+    PosY("Light Y"),
+    Radius("Radius"),
+    Warmth("Warmth"),
+}
+
+private enum class NeuralTool(val label: String) {
+    SkinSmooth("Skin"),
+    PortraitGlow("Glow"),
+    Colorize("Colorize"),
+    Makeup("Makeup"),
+    Style("Style"),
+}
+
+private enum class OpticsTool(val label: String) {
+    LensBlur("Lens Blur"),
+    FocusY("Focus"),
+    Sharpen("Sharpen"),
+    Denoise("Denoise"),
+}
+
 private fun performSliderTick(view: View, strongDetent: Boolean = false) {
     if (strongDetent) {
-        // Distinct, firm magnetic zero-detent thump via Vibrator (EFFECT_HEAVY_CLICK), with View haptic fallback.
         val vibrated = runCatching {
             val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (view.context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -109,15 +142,19 @@ private fun performSliderTick(view: View, strongDetent: Boolean = false) {
 }
 
 /**
- * Compact, tactile One UI 9 RAW / Photo Studio dock (Lightroom / Expert RAW style).
- * Keeps a single precision slider at the bottom so the photo gets maximum unobstructed room above,
- * with crisp per-step and zero-detent haptic feedback on every adjustment.
+ * Adaptive One UI 9 RAW & Computational Photo Studio:
+ * - On **Tablets (`sidePanelMode = true`)**: docks cleanly on the RIGHT side with full scrollable sliders.
+ * - On **Phones (`sidePanelMode = false`)**: docks cleanly at the BOTTOM with a single active slider so
+ *   the photo keeps maximum unobstructed room above.
+ * Supports Relight, Sky Replacement, Neural Filters, Lens Blur / Sharpen / Denoise, HDR & magnetic 0 haptics.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PhotoEditorStudioPanel(
     adjustments: PhotoAdjustments,
     histogram: RgbHistogram?,
     isHdr: Boolean,
+    sidePanelMode: Boolean,
     compareOriginal: Boolean,
     exporting: Boolean,
     canSave: Boolean,
@@ -133,355 +170,454 @@ fun PhotoEditorStudioPanel(
     var activeCategory by remember { mutableStateOf(EditorCategory.Light) }
     var activeLightTool by remember { mutableStateOf(LightTool.Exposure) }
     var activeColorTool by remember { mutableStateOf(ColorTool.Temperature) }
+    var activeRelightTool by remember { mutableStateOf(RelightTool.Strength) }
+    var activeNeuralTool by remember { mutableStateOf(NeuralTool.SkinSmooth) }
+    var activeOpticsTool by remember { mutableStateOf(OpticsTool.LensBlur) }
     var saveMenuOpen by remember { mutableStateOf(false) }
 
+    val panelShape = if (sidePanelMode) {
+        RoundedCornerShape(26.dp)
+    } else {
+        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+    }
+
     Surface(
-        modifier = modifier.widthIn(max = 600.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 22.dp, bottomEnd = 22.dp),
+        modifier = modifier
+            .then(if (sidePanelMode) Modifier.fillMaxHeight() else Modifier.widthIn(max = 600.dp).fillMaxWidth()),
+        shape = panelShape,
         color = Color(0xF0151519),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 22.dp, bottomEnd = 22.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .then(if (sidePanelMode) Modifier.fillMaxHeight() else Modifier)
+                .border(1.dp, Color(0x26FFFFFF), panelShape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Row 1: Compact RGB Histogram + HDR indicator + Compare / Reset / Save Copy
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            // Header Row: Histogram + Compare / Reset / Save
+            if (sidePanelMode) {
                 if (histogram != null) {
                     HistogramView(
                         histogram = histogram,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF0C0C0F))
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                     )
-                } else {
-                    Text(
-                        text = if (isHdr) "HDR RAW Studio" else "RAW Studio",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StudioChip(
+                        label = if (compareOriginal) "Original" else "Compare",
+                        active = compareOriginal,
+                        onClick = { performSliderTick(view, true); onToggleCompare() },
                         modifier = Modifier.weight(1f),
                     )
-                }
-
-                StudioChip(
-                    label = if (compareOriginal) "Original" else "Compare",
-                    active = compareOriginal,
-                    onClick = {
-                        performSliderTick(view, strongDetent = true)
-                        onToggleCompare()
-                    },
-                )
-                StudioChip(
-                    label = "Reset",
-                    active = false,
-                    enabled = !adjustments.isIdentity,
-                    onClick = {
-                        performSliderTick(view, strongDetent = true)
-                        onReset()
-                    },
-                )
-                if (canSave) {
-                    Box {
-                        StudioChip(
-                            label = if (exporting) "Saving…" else "Save",
-                            active = true,
-                            enabled = !exporting,
-                            onClick = {
-                                performSliderTick(view, strongDetent = true)
-                                saveMenuOpen = true
-                            },
-                        )
-                        DropdownMenu(expanded = saveMenuOpen, onDismissRequest = { saveMenuOpen = false }) {
-                            PhotoExportFormat.entries.forEach { fmt ->
-                                val lbl = if (isHdr && fmt == PhotoExportFormat.JPEG) {
-                                    "Save Ultra HDR copy (JPEG)"
-                                } else {
-                                    "Save edited copy as ${fmt.label}"
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(lbl) },
-                                    onClick = {
-                                        saveMenuOpen = false
-                                        performSliderTick(view, strongDetent = true)
-                                        onSaveCopy(fmt)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Row 2: Active Control Area (Single precision slider or Presets/FX strip)
-            when (activeCategory) {
-                EditorCategory.Presets -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PresetPill("Auto", active = false, accent = Color(0xFFFFC25C)) {
-                            performSliderTick(view, strongDetent = true)
-                            onAutoEnhance()
-                        }
-                        PhotoEditorEngine.PRESETS.forEach { preset ->
-                            val isActive = adjustments == preset.adjustments
-                            PresetPill(
-                                label = preset.label,
-                                active = isActive,
-                                onClick = {
-                                    performSliderTick(view, strongDetent = true)
-                                    onAdjustmentsChange(preset.adjustments)
-                                },
-                            )
-                        }
-                    }
-                }
-
-                EditorCategory.Light -> {
-                    // Horizontal tool pills + 1 tactile haptic slider underneath
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        LightTool.entries.forEach { tool ->
-                            val v = when (tool) {
-                                LightTool.Exposure -> adjustments.exposureEv
-                                LightTool.Contrast -> adjustments.contrast
-                                LightTool.Highlights -> adjustments.highlights
-                                LightTool.Shadows -> adjustments.shadows
-                                LightTool.Whites -> adjustments.whites
-                                LightTool.Blacks -> adjustments.blacks
-                            }
-                            val badge = if (tool == LightTool.Exposure) {
-                                if (v != 0f) "${if (v > 0) "+" else ""}${"%.1f".format(v)}" else null
-                            } else {
-                                if (v.roundToInt() != 0) "${v.roundToInt()}" else null
-                            }
-                            ToolPill(
-                                label = tool.label,
-                                valueBadge = badge,
-                                selected = tool == activeLightTool,
-                                onClick = {
-                                    performSliderTick(view, strongDetent = false)
-                                    activeLightTool = tool
-                                },
-                            )
-                        }
-                    }
-
-                    when (activeLightTool) {
-                        LightTool.Exposure -> HapticStudioSlider(
-                            label = "Exposure",
-                            value = adjustments.exposureEv,
-                            range = -3f..3f,
-                            stepSize = 0.05f,
-                            displayValue = "${if (adjustments.exposureEv >= 0) "+" else ""}${"%.2f".format(adjustments.exposureEv)} EV",
-                            onChange = { onAdjustmentsChange(adjustments.copy(exposureEv = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(exposureEv = 0f)) },
-                        )
-                        LightTool.Contrast -> HapticStudioSlider(
-                            label = "Contrast",
-                            value = adjustments.contrast,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.contrast.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(contrast = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(contrast = 0f)) },
-                        )
-                        LightTool.Highlights -> HapticStudioSlider(
-                            label = "Highlights",
-                            value = adjustments.highlights,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.highlights.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(highlights = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(highlights = 0f)) },
-                        )
-                        LightTool.Shadows -> HapticStudioSlider(
-                            label = "Shadows",
-                            value = adjustments.shadows,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.shadows.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(shadows = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(shadows = 0f)) },
-                        )
-                        LightTool.Whites -> HapticStudioSlider(
-                            label = "Whites",
-                            value = adjustments.whites,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.whites.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(whites = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(whites = 0f)) },
-                        )
-                        LightTool.Blacks -> HapticStudioSlider(
-                            label = "Blacks",
-                            value = adjustments.blacks,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.blacks.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(blacks = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(blacks = 0f)) },
-                        )
-                    }
-                }
-
-                EditorCategory.Color -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        ColorTool.entries.forEach { tool ->
-                            val v = when (tool) {
-                                ColorTool.Temperature -> adjustments.temperature
-                                ColorTool.Tint -> adjustments.tint
-                                ColorTool.Vibrance -> adjustments.vibrance
-                                ColorTool.Saturation -> adjustments.saturation
-                            }.roundToInt()
-                            ToolPill(
-                                label = tool.label,
-                                valueBadge = if (v != 0) "$v" else null,
-                                selected = tool == activeColorTool,
-                                onClick = {
-                                    performSliderTick(view, strongDetent = false)
-                                    activeColorTool = tool
-                                },
-                            )
-                        }
-                    }
-
-                    when (activeColorTool) {
-                        ColorTool.Temperature -> HapticStudioSlider(
-                            label = "Temperature",
-                            value = adjustments.temperature,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.temperature.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(temperature = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(temperature = 0f)) },
-                        )
-                        ColorTool.Tint -> HapticStudioSlider(
-                            label = "Tint",
-                            value = adjustments.tint,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.tint.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(tint = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(tint = 0f)) },
-                        )
-                        ColorTool.Vibrance -> HapticStudioSlider(
-                            label = "Vibrance",
-                            value = adjustments.vibrance,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.vibrance.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(vibrance = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(vibrance = 0f)) },
-                        )
-                        ColorTool.Saturation -> HapticStudioSlider(
-                            label = "Saturation",
-                            value = adjustments.saturation,
-                            range = -100f..100f,
-                            stepSize = 1f,
-                            displayValue = "${adjustments.saturation.roundToInt()}",
-                            onChange = { onAdjustmentsChange(adjustments.copy(saturation = it)) },
-                            onReset = { onAdjustmentsChange(adjustments.copy(saturation = 0f)) },
-                        )
-                    }
-                }
-
-                EditorCategory.Transform -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        StudioChip(
-                            label = "Rotate 90°",
-                            active = false,
-                            onClick = {
-                                performSliderTick(view, strongDetent = true)
-                                onRotate90()
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        StudioChip(
-                            label = "Flip H",
-                            active = adjustments.flipH,
-                            onClick = {
-                                performSliderTick(view, strongDetent = true)
-                                onAdjustmentsChange(adjustments.copy(flipH = !adjustments.flipH))
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        StudioChip(
-                            label = "Flip V",
-                            active = adjustments.flipV,
-                            onClick = {
-                                performSliderTick(view, strongDetent = true)
-                                onAdjustmentsChange(adjustments.copy(flipV = !adjustments.flipV))
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    HapticStudioSlider(
-                        label = "Vignette",
-                        value = adjustments.vignette,
-                        range = -100f..100f,
-                        stepSize = 1f,
-                        displayValue = "${adjustments.vignette.roundToInt()}",
-                        onChange = { onAdjustmentsChange(adjustments.copy(vignette = it)) },
-                        onReset = { onAdjustmentsChange(adjustments.copy(vignette = 0f)) },
+                    StudioChip(
+                        label = "Reset",
+                        active = false,
+                        enabled = !adjustments.isIdentity,
+                        onClick = { performSliderTick(view, true); onReset() },
+                        modifier = Modifier.weight(1f),
                     )
+                    if (canSave) {
+                        Box(Modifier.weight(1f)) {
+                            StudioChip(
+                                label = if (exporting) "Saving…" else "Save",
+                                active = true,
+                                enabled = !exporting,
+                                onClick = { performSliderTick(view, true); saveMenuOpen = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SaveCopyDropdown(saveMenuOpen, isHdr, onDismiss = { saveMenuOpen = false }) { fmt ->
+                                saveMenuOpen = false
+                                performSliderTick(view, true)
+                                onSaveCopy(fmt)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (histogram != null) {
+                        HistogramView(
+                            histogram = histogram,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF0C0C0F))
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    } else {
+                        Text(
+                            text = if (isHdr) "HDR RAW Studio" else "RAW Studio",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    StudioChip(
+                        label = if (compareOriginal) "Original" else "Compare",
+                        active = compareOriginal,
+                        onClick = { performSliderTick(view, true); onToggleCompare() },
+                    )
+                    StudioChip(
+                        label = "Reset",
+                        active = false,
+                        enabled = !adjustments.isIdentity,
+                        onClick = { performSliderTick(view, true); onReset() },
+                    )
+                    if (canSave) {
+                        Box {
+                            StudioChip(
+                                label = if (exporting) "Saving…" else "Save",
+                                active = true,
+                                enabled = !exporting,
+                                onClick = { performSliderTick(view, true); saveMenuOpen = true },
+                            )
+                            SaveCopyDropdown(saveMenuOpen, isHdr, onDismiss = { saveMenuOpen = false }) { fmt ->
+                                saveMenuOpen = false
+                                performSliderTick(view, true)
+                                onSaveCopy(fmt)
+                            }
+                        }
+                    }
                 }
             }
 
-            // Row 3: Bottom Category Switcher Pills
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                EditorCategory.entries.forEach { tab ->
-                    val selected = tab == activeCategory
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .clip(OneUiShapes.Capsule)
-                            .background(if (selected) Color(0xFF3E91FF).copy(alpha = 0.28f) else Color(0x16FFFFFF))
-                            .clickable {
-                                performSliderTick(view, strongDetent = false)
-                                activeCategory = tab
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = tab.label,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) Color(0xFF8CC0FF) else Color(0xFFC8C8CE),
-                            maxLines = 1,
-                        )
+            // Category Switcher (top on Tablet right dock, bottom on Phone dock)
+            if (sidePanelMode) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    EditorCategory.entries.forEach { tab ->
+                        CategoryPill(tab.label, selected = tab == activeCategory) {
+                            performSliderTick(view, false)
+                            activeCategory = tab
+                        }
+                    }
+                }
+            }
+
+            // Active Controls Body
+            val controlsMod = if (sidePanelMode) {
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            }
+
+            Column(modifier = controlsMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (activeCategory) {
+                    EditorCategory.Presets -> {
+                        if (sidePanelMode) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PresetPill("Auto", active = false, accent = Color(0xFFFFC25C)) {
+                                    performSliderTick(view, true); onAutoEnhance()
+                                }
+                                PhotoEditorEngine.PRESETS.forEach { preset ->
+                                    PresetPill(preset.label, active = adjustments == preset.adjustments) {
+                                        performSliderTick(view, true); onAdjustmentsChange(preset.adjustments)
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PresetPill("Auto", active = false, accent = Color(0xFFFFC25C)) {
+                                    performSliderTick(view, true); onAutoEnhance()
+                                }
+                                PhotoEditorEngine.PRESETS.forEach { preset ->
+                                    PresetPill(preset.label, active = adjustments == preset.adjustments) {
+                                        performSliderTick(view, true); onAdjustmentsChange(preset.adjustments)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    EditorCategory.Light -> {
+                        if (sidePanelMode) {
+                            HapticStudioSlider("Exposure", adjustments.exposureEv, -3f..3f, 0.05f, "${if (adjustments.exposureEv >= 0) "+" else ""}${"%.2f".format(adjustments.exposureEv)} EV", { onAdjustmentsChange(adjustments.copy(exposureEv = it)) }, { onAdjustmentsChange(adjustments.copy(exposureEv = 0f)) })
+                            HapticStudioSlider("Contrast", adjustments.contrast, -100f..100f, 1f, "${adjustments.contrast.roundToInt()}", { onAdjustmentsChange(adjustments.copy(contrast = it)) }, { onAdjustmentsChange(adjustments.copy(contrast = 0f)) })
+                            HapticStudioSlider("Highlights", adjustments.highlights, -100f..100f, 1f, "${adjustments.highlights.roundToInt()}", { onAdjustmentsChange(adjustments.copy(highlights = it)) }, { onAdjustmentsChange(adjustments.copy(highlights = 0f)) })
+                            HapticStudioSlider("Shadows", adjustments.shadows, -100f..100f, 1f, "${adjustments.shadows.roundToInt()}", { onAdjustmentsChange(adjustments.copy(shadows = it)) }, { onAdjustmentsChange(adjustments.copy(shadows = 0f)) })
+                            HapticStudioSlider("Whites", adjustments.whites, -100f..100f, 1f, "${adjustments.whites.roundToInt()}", { onAdjustmentsChange(adjustments.copy(whites = it)) }, { onAdjustmentsChange(adjustments.copy(whites = 0f)) })
+                            HapticStudioSlider("Blacks", adjustments.blacks, -100f..100f, 1f, "${adjustments.blacks.roundToInt()}", { onAdjustmentsChange(adjustments.copy(blacks = it)) }, { onAdjustmentsChange(adjustments.copy(blacks = 0f)) })
+                        } else {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LightTool.entries.forEach { tool ->
+                                    val v = when (tool) {
+                                        LightTool.Exposure -> adjustments.exposureEv
+                                        LightTool.Contrast -> adjustments.contrast
+                                        LightTool.Highlights -> adjustments.highlights
+                                        LightTool.Shadows -> adjustments.shadows
+                                        LightTool.Whites -> adjustments.whites
+                                        LightTool.Blacks -> adjustments.blacks
+                                    }
+                                    val badge = if (tool == LightTool.Exposure) {
+                                        if (v != 0f) "${if (v > 0) "+" else ""}${"%.1f".format(v)}" else null
+                                    } else {
+                                        if (v.roundToInt() != 0) "${v.roundToInt()}" else null
+                                    }
+                                    ToolPill(tool.label, badge, tool == activeLightTool) {
+                                        performSliderTick(view, false); activeLightTool = tool
+                                    }
+                                }
+                            }
+                            when (activeLightTool) {
+                                LightTool.Exposure -> HapticStudioSlider("Exposure", adjustments.exposureEv, -3f..3f, 0.05f, "${if (adjustments.exposureEv >= 0) "+" else ""}${"%.2f".format(adjustments.exposureEv)} EV", { onAdjustmentsChange(adjustments.copy(exposureEv = it)) }, { onAdjustmentsChange(adjustments.copy(exposureEv = 0f)) })
+                                LightTool.Contrast -> HapticStudioSlider("Contrast", adjustments.contrast, -100f..100f, 1f, "${adjustments.contrast.roundToInt()}", { onAdjustmentsChange(adjustments.copy(contrast = it)) }, { onAdjustmentsChange(adjustments.copy(contrast = 0f)) })
+                                LightTool.Highlights -> HapticStudioSlider("Highlights", adjustments.highlights, -100f..100f, 1f, "${adjustments.highlights.roundToInt()}", { onAdjustmentsChange(adjustments.copy(highlights = it)) }, { onAdjustmentsChange(adjustments.copy(highlights = 0f)) })
+                                LightTool.Shadows -> HapticStudioSlider("Shadows", adjustments.shadows, -100f..100f, 1f, "${adjustments.shadows.roundToInt()}", { onAdjustmentsChange(adjustments.copy(shadows = it)) }, { onAdjustmentsChange(adjustments.copy(shadows = 0f)) })
+                                LightTool.Whites -> HapticStudioSlider("Whites", adjustments.whites, -100f..100f, 1f, "${adjustments.whites.roundToInt()}", { onAdjustmentsChange(adjustments.copy(whites = it)) }, { onAdjustmentsChange(adjustments.copy(whites = 0f)) })
+                                LightTool.Blacks -> HapticStudioSlider("Blacks", adjustments.blacks, -100f..100f, 1f, "${adjustments.blacks.roundToInt()}", { onAdjustmentsChange(adjustments.copy(blacks = it)) }, { onAdjustmentsChange(adjustments.copy(blacks = 0f)) })
+                            }
+                        }
+                    }
+
+                    EditorCategory.Color -> {
+                        if (sidePanelMode) {
+                            HapticStudioSlider("Temperature", adjustments.temperature, -100f..100f, 1f, "${adjustments.temperature.roundToInt()}", { onAdjustmentsChange(adjustments.copy(temperature = it)) }, { onAdjustmentsChange(adjustments.copy(temperature = 0f)) })
+                            HapticStudioSlider("Tint", adjustments.tint, -100f..100f, 1f, "${adjustments.tint.roundToInt()}", { onAdjustmentsChange(adjustments.copy(tint = it)) }, { onAdjustmentsChange(adjustments.copy(tint = 0f)) })
+                            HapticStudioSlider("Vibrance", adjustments.vibrance, -100f..100f, 1f, "${adjustments.vibrance.roundToInt()}", { onAdjustmentsChange(adjustments.copy(vibrance = it)) }, { onAdjustmentsChange(adjustments.copy(vibrance = 0f)) })
+                            HapticStudioSlider("Saturation", adjustments.saturation, -100f..100f, 1f, "${adjustments.saturation.roundToInt()}", { onAdjustmentsChange(adjustments.copy(saturation = it)) }, { onAdjustmentsChange(adjustments.copy(saturation = 0f)) })
+                        } else {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ColorTool.entries.forEach { tool ->
+                                    val v = when (tool) {
+                                        ColorTool.Temperature -> adjustments.temperature
+                                        ColorTool.Tint -> adjustments.tint
+                                        ColorTool.Vibrance -> adjustments.vibrance
+                                        ColorTool.Saturation -> adjustments.saturation
+                                    }.roundToInt()
+                                    ToolPill(tool.label, if (v != 0) "$v" else null, tool == activeColorTool) {
+                                        performSliderTick(view, false); activeColorTool = tool
+                                    }
+                                }
+                            }
+                            when (activeColorTool) {
+                                ColorTool.Temperature -> HapticStudioSlider("Temperature", adjustments.temperature, -100f..100f, 1f, "${adjustments.temperature.roundToInt()}", { onAdjustmentsChange(adjustments.copy(temperature = it)) }, { onAdjustmentsChange(adjustments.copy(temperature = 0f)) })
+                                ColorTool.Tint -> HapticStudioSlider("Tint", adjustments.tint, -100f..100f, 1f, "${adjustments.tint.roundToInt()}", { onAdjustmentsChange(adjustments.copy(tint = it)) }, { onAdjustmentsChange(adjustments.copy(tint = 0f)) })
+                                ColorTool.Vibrance -> HapticStudioSlider("Vibrance", adjustments.vibrance, -100f..100f, 1f, "${adjustments.vibrance.roundToInt()}", { onAdjustmentsChange(adjustments.copy(vibrance = it)) }, { onAdjustmentsChange(adjustments.copy(vibrance = 0f)) })
+                                ColorTool.Saturation -> HapticStudioSlider("Saturation", adjustments.saturation, -100f..100f, 1f, "${adjustments.saturation.roundToInt()}", { onAdjustmentsChange(adjustments.copy(saturation = it)) }, { onAdjustmentsChange(adjustments.copy(saturation = 0f)) })
+                            }
+                        }
+                    }
+
+                    EditorCategory.Relight -> {
+                        if (sidePanelMode) {
+                            HapticStudioSlider("Relight Strength", adjustments.relightStrength, 0f..100f, 1f, "${adjustments.relightStrength.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightStrength = it)) }, { onAdjustmentsChange(adjustments.copy(relightStrength = 0f)) })
+                            HapticStudioSlider("Light Position X", adjustments.relightX, -100f..100f, 1f, "${adjustments.relightX.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightX = it)) }, { onAdjustmentsChange(adjustments.copy(relightX = 0f)) })
+                            HapticStudioSlider("Light Position Y", adjustments.relightY, -100f..100f, 1f, "${adjustments.relightY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightY = it)) }, { onAdjustmentsChange(adjustments.copy(relightY = -35f)) })
+                            HapticStudioSlider("Light Spread", adjustments.relightRadius, 20f..100f, 1f, "${adjustments.relightRadius.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightRadius = it)) }, { onAdjustmentsChange(adjustments.copy(relightRadius = 55f)) })
+                            HapticStudioSlider("Light Warmth", adjustments.relightWarmth, -100f..100f, 1f, "${adjustments.relightWarmth.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightWarmth = it)) }, { onAdjustmentsChange(adjustments.copy(relightWarmth = 0f)) })
+                        } else {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                RelightTool.entries.forEach { tool ->
+                                    val badge = if (tool == RelightTool.Strength && adjustments.relightStrength > 0f) "${adjustments.relightStrength.roundToInt()}%" else null
+                                    ToolPill(tool.label, badge, tool == activeRelightTool) {
+                                        performSliderTick(view, false); activeRelightTool = tool
+                                    }
+                                }
+                            }
+                            when (activeRelightTool) {
+                                RelightTool.Strength -> HapticStudioSlider("Relight Strength", adjustments.relightStrength, 0f..100f, 1f, "${adjustments.relightStrength.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightStrength = it)) }, { onAdjustmentsChange(adjustments.copy(relightStrength = 0f)) })
+                                RelightTool.PosX -> HapticStudioSlider("Light Position X", adjustments.relightX, -100f..100f, 1f, "${adjustments.relightX.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightX = it)) }, { onAdjustmentsChange(adjustments.copy(relightX = 0f)) })
+                                RelightTool.PosY -> HapticStudioSlider("Light Position Y", adjustments.relightY, -100f..100f, 1f, "${adjustments.relightY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightY = it)) }, { onAdjustmentsChange(adjustments.copy(relightY = -35f)) })
+                                RelightTool.Radius -> HapticStudioSlider("Light Spread", adjustments.relightRadius, 20f..100f, 1f, "${adjustments.relightRadius.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightRadius = it)) }, { onAdjustmentsChange(adjustments.copy(relightRadius = 55f)) })
+                                RelightTool.Warmth -> HapticStudioSlider("Light Warmth", adjustments.relightWarmth, -100f..100f, 1f, "${adjustments.relightWarmth.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightWarmth = it)) }, { onAdjustmentsChange(adjustments.copy(relightWarmth = 0f)) })
+                            }
+                        }
+                    }
+
+                    EditorCategory.Sky -> {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SkyPreset.entries.forEach { sky ->
+                                PresetPill(sky.label, active = adjustments.skyPreset == sky, accent = Color(0xFF5CE0FF)) {
+                                    performSliderTick(view, true)
+                                    onAdjustmentsChange(adjustments.copy(skyPreset = sky))
+                                }
+                            }
+                        }
+                        if (adjustments.skyPreset != SkyPreset.None) {
+                            HapticStudioSlider("Sky Blend", adjustments.skyStrength, 0f..100f, 1f, "${adjustments.skyStrength.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(skyStrength = it)) }, { onAdjustmentsChange(adjustments.copy(skyStrength = 75f)) })
+                            HapticStudioSlider("Scene Color Match", adjustments.skySceneMatch, 0f..100f, 1f, "${adjustments.skySceneMatch.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(skySceneMatch = it)) }, { onAdjustmentsChange(adjustments.copy(skySceneMatch = 50f)) })
+                        } else {
+                            Text("Choose a sky to replace and auto-match scene lighting.", fontSize = 11.sp, color = Color(0xFF9E9EA6))
+                        }
+                    }
+
+                    EditorCategory.Neural -> {
+                        if (sidePanelMode) {
+                            HapticStudioSlider("Smart Skin Smooth", adjustments.skinSmooth, 0f..100f, 1f, "${adjustments.skinSmooth.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(skinSmooth = it)) }, { onAdjustmentsChange(adjustments.copy(skinSmooth = 0f)) })
+                            HapticStudioSlider("Portrait Glow", adjustments.portraitGlow, 0f..100f, 1f, "${adjustments.portraitGlow.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(portraitGlow = it)) }, { onAdjustmentsChange(adjustments.copy(portraitGlow = 0f)) })
+                            HapticStudioSlider("Colorize B&W", adjustments.colorizeBw, 0f..100f, 1f, "${adjustments.colorizeBw.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(colorizeBw = it)) }, { onAdjustmentsChange(adjustments.copy(colorizeBw = 0f)) })
+                            HapticStudioSlider("Makeup / Warm Blush", adjustments.makeupBlush, 0f..100f, 1f, "${adjustments.makeupBlush.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(makeupBlush = it)) }, { onAdjustmentsChange(adjustments.copy(makeupBlush = 0f)) })
+                            Text("Style Transfer", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8B8BE))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                NeuralStylePreset.entries.forEach { st ->
+                                    PresetPill(st.label, active = adjustments.stylePreset == st, accent = Color(0xFFB87BFF)) {
+                                        performSliderTick(view, true)
+                                        onAdjustmentsChange(adjustments.copy(stylePreset = st))
+                                    }
+                                }
+                            }
+                            if (adjustments.stylePreset != NeuralStylePreset.None) {
+                                HapticStudioSlider("Style Intensity", adjustments.styleStrength, 0f..100f, 1f, "${adjustments.styleStrength.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(styleStrength = it)) }, { onAdjustmentsChange(adjustments.copy(styleStrength = 70f)) })
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                NeuralTool.entries.forEach { tool ->
+                                    val badge = when (tool) {
+                                        NeuralTool.SkinSmooth -> adjustments.skinSmooth.roundToInt().takeIf { it > 0 }?.let { "$it%" }
+                                        NeuralTool.PortraitGlow -> adjustments.portraitGlow.roundToInt().takeIf { it > 0 }?.let { "$it%" }
+                                        NeuralTool.Colorize -> adjustments.colorizeBw.roundToInt().takeIf { it > 0 }?.let { "$it%" }
+                                        NeuralTool.Makeup -> adjustments.makeupBlush.roundToInt().takeIf { it > 0 }?.let { "$it%" }
+                                        NeuralTool.Style -> adjustments.stylePreset.takeIf { it != NeuralStylePreset.None }?.label
+                                    }
+                                    ToolPill(tool.label, badge, tool == activeNeuralTool) {
+                                        performSliderTick(view, false); activeNeuralTool = tool
+                                    }
+                                }
+                            }
+                            when (activeNeuralTool) {
+                                NeuralTool.SkinSmooth -> HapticStudioSlider("Smart Skin Smooth", adjustments.skinSmooth, 0f..100f, 1f, "${adjustments.skinSmooth.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(skinSmooth = it)) }, { onAdjustmentsChange(adjustments.copy(skinSmooth = 0f)) })
+                                NeuralTool.PortraitGlow -> HapticStudioSlider("Portrait Glow", adjustments.portraitGlow, 0f..100f, 1f, "${adjustments.portraitGlow.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(portraitGlow = it)) }, { onAdjustmentsChange(adjustments.copy(portraitGlow = 0f)) })
+                                NeuralTool.Colorize -> HapticStudioSlider("Colorize B&W", adjustments.colorizeBw, 0f..100f, 1f, "${adjustments.colorizeBw.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(colorizeBw = it)) }, { onAdjustmentsChange(adjustments.copy(colorizeBw = 0f)) })
+                                NeuralTool.Makeup -> HapticStudioSlider("Makeup / Warm Blush", adjustments.makeupBlush, 0f..100f, 1f, "${adjustments.makeupBlush.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(makeupBlush = it)) }, { onAdjustmentsChange(adjustments.copy(makeupBlush = 0f)) })
+                                NeuralTool.Style -> {
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        NeuralStylePreset.entries.forEach { st ->
+                                            PresetPill(st.label, active = adjustments.stylePreset == st, accent = Color(0xFFB87BFF)) {
+                                                performSliderTick(view, true)
+                                                onAdjustmentsChange(adjustments.copy(stylePreset = st))
+                                            }
+                                        }
+                                    }
+                                    if (adjustments.stylePreset != NeuralStylePreset.None) {
+                                        HapticStudioSlider("Style Intensity", adjustments.styleStrength, 0f..100f, 1f, "${adjustments.styleStrength.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(styleStrength = it)) }, { onAdjustmentsChange(adjustments.copy(styleStrength = 70f)) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    EditorCategory.Optics -> {
+                        if (sidePanelMode) {
+                            HapticStudioSlider("Lens Blur (Depth)", adjustments.lensBlur, 0f..100f, 1f, "${adjustments.lensBlur.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(lensBlur = it)) }, { onAdjustmentsChange(adjustments.copy(lensBlur = 0f)) })
+                            HapticStudioSlider("Focus Plane Y", adjustments.focusY, -100f..100f, 1f, "${adjustments.focusY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(focusY = it)) }, { onAdjustmentsChange(adjustments.copy(focusY = 0f)) })
+                            HapticStudioSlider("Sharpen", adjustments.sharpen, 0f..100f, 1f, "${adjustments.sharpen.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(sharpen = it)) }, { onAdjustmentsChange(adjustments.copy(sharpen = 0f)) })
+                            HapticStudioSlider("Denoise", adjustments.denoise, 0f..100f, 1f, "${adjustments.denoise.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(denoise = it)) }, { onAdjustmentsChange(adjustments.copy(denoise = 0f)) })
+                        } else {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OpticsTool.entries.forEach { tool ->
+                                    val badge = when (tool) {
+                                        OpticsTool.LensBlur -> adjustments.lensBlur.roundToInt().takeIf { it > 0 }?.let { "$it%" }
+                                        OpticsTool.FocusY -> adjustments.focusY.roundToInt().takeIf { it != 0 }?.toString()
+                                        OpticsTool.Sharpen -> adjustments.sharpen.roundToInt().takeIf { it > 0 }?.let { "$it%" }
+                                        OpticsTool.Denoise -> adjustments.denoise.roundToInt().takeIf { it > 0 }?.let { "$it%" }
+                                    }
+                                    ToolPill(tool.label, badge, tool == activeOpticsTool) {
+                                        performSliderTick(view, false); activeOpticsTool = tool
+                                    }
+                                }
+                            }
+                            when (activeOpticsTool) {
+                                OpticsTool.LensBlur -> HapticStudioSlider("Lens Blur (Depth)", adjustments.lensBlur, 0f..100f, 1f, "${adjustments.lensBlur.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(lensBlur = it)) }, { onAdjustmentsChange(adjustments.copy(lensBlur = 0f)) })
+                                OpticsTool.FocusY -> HapticStudioSlider("Focus Plane Y", adjustments.focusY, -100f..100f, 1f, "${adjustments.focusY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(focusY = it)) }, { onAdjustmentsChange(adjustments.copy(focusY = 0f)) })
+                                OpticsTool.Sharpen -> HapticStudioSlider("Sharpen", adjustments.sharpen, 0f..100f, 1f, "${adjustments.sharpen.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(sharpen = it)) }, { onAdjustmentsChange(adjustments.copy(sharpen = 0f)) })
+                                OpticsTool.Denoise -> HapticStudioSlider("Denoise", adjustments.denoise, 0f..100f, 1f, "${adjustments.denoise.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(denoise = it)) }, { onAdjustmentsChange(adjustments.copy(denoise = 0f)) })
+                            }
+                        }
+                    }
+
+                    EditorCategory.Transform -> {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudioChip("Rotate 90°", false, onClick = { performSliderTick(view, true); onRotate90() }, modifier = Modifier.weight(1f))
+                            StudioChip("Flip H", adjustments.flipH, onClick = { performSliderTick(view, true); onAdjustmentsChange(adjustments.copy(flipH = !adjustments.flipH)) }, modifier = Modifier.weight(1f))
+                            StudioChip("Flip V", adjustments.flipV, onClick = { performSliderTick(view, true); onAdjustmentsChange(adjustments.copy(flipV = !adjustments.flipV)) }, modifier = Modifier.weight(1f))
+                        }
+                        HapticStudioSlider("Vignette", adjustments.vignette, -100f..100f, 1f, "${adjustments.vignette.roundToInt()}", { onAdjustmentsChange(adjustments.copy(vignette = it)) }, { onAdjustmentsChange(adjustments.copy(vignette = 0f)) })
+                    }
+                }
+            }
+
+            // Bottom scrollable Category Strip on Phone
+            if (!sidePanelMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    EditorCategory.entries.forEach { tab ->
+                        CategoryPill(tab.label, selected = tab == activeCategory) {
+                            performSliderTick(view, false)
+                            activeCategory = tab
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SaveCopyDropdown(
+    expanded: Boolean,
+    isHdr: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (PhotoExportFormat) -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        PhotoExportFormat.entries.forEach { fmt ->
+            val lbl = if (isHdr && fmt == PhotoExportFormat.JPEG) {
+                "Save Ultra HDR copy (JPEG)"
+            } else {
+                "Save edited copy as ${fmt.label}"
+            }
+            DropdownMenuItem(text = { Text(lbl) }, onClick = { onSelect(fmt) })
+        }
+    }
+}
+
+@Composable
+private fun CategoryPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(OneUiShapes.Capsule)
+            .background(if (selected) Color(0xFF3E91FF).copy(alpha = 0.28f) else Color(0x16FFFFFF))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) Color(0xFF8CC0FF) else Color(0xFFC8C8CE),
+            maxLines = 1,
+        )
     }
 }
 
@@ -497,7 +633,6 @@ private fun HapticStudioSlider(
 ) {
     val view = LocalView.current
     var lastTickBucket by remember(label) { mutableIntStateOf((value / stepSize).roundToInt()) }
-    // Sticky magnetic deadzone around 0 (~3.5% of total span) so returning to 0 feels crisp and effortless.
     val zeroStickyHalfWidth = remember(range) { (range.endInclusive - range.start) * 0.035f }
     val hasZeroCenter = range.start < 0f && range.endInclusive > 0f
 
@@ -531,7 +666,6 @@ private fun HapticStudioSlider(
             contentAlignment = Alignment.Center,
         ) {
             if (hasZeroCenter) {
-                // Visual magnetic-zero center notch
                 Box(
                     modifier = Modifier
                         .height(14.dp)
@@ -544,8 +678,7 @@ private fun HapticStudioSlider(
                 onValueChange = { raw ->
                     val snapped: Float
                     val snappedBucket: Int
-                    if (hasZeroCenter && kotlin.math.abs(raw) <= zeroStickyHalfWidth) {
-                        // Magnetically stick to 0 inside the sticky zone
+                    if (hasZeroCenter && abs(raw) <= zeroStickyHalfWidth) {
                         snapped = 0f
                         snappedBucket = 0
                     } else {

@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -408,23 +410,47 @@ private fun PhotoViewerContent(
 
     androidx.compose.foundation.layout.BoxWithConstraints(rootMod) {
         val isNarrowPhone = maxWidth < 520.dp
+        val isTabletLayout = maxWidth >= 600.dp
         val isHdr = decoded?.metadata?.isHdr == true
 
-        Column(Modifier.fillMaxSize()) {
-            // Dedicated Photo Viewport: full screen normally, cleanly occupies the upper room above the docked editor when editing.
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .then(
-                        if (showEditor) {
-                            Modifier
-                                .windowInsetsPadding(WindowInsets.statusBars)
-                                .padding(top = 64.dp, start = 10.dp, end = 10.dp, bottom = 6.dp)
-                        } else {
-                            Modifier
-                        },
+        val onAutoEnhanceAction: () -> Unit = {
+            val bmp = decoded?.bitmap
+            if (bmp != null) {
+                scope.launch {
+                    val auto = withContext(Dispatchers.Default) { PhotoEditorEngine.autoEnhance(bmp) }
+                    adjustments = auto
+                    compareOriginal = false
+                    toastMsg = "Auto-enhanced"
+                }
+            }
+        }
+        val onSaveCopyAction: (PhotoExportFormat) -> Unit = { fmt ->
+            val bmp = decoded?.bitmap
+            val file = currentFile
+            val dir = file?.parentFile
+            if (bmp != null && file != null && dir != null) {
+                exporting = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg)
+                        try {
+                            PhotoFormatEngine.exportConverted(rendered, file.name, dir, fmt)
+                        } finally {
+                            if (rendered !== bmp) rendered.recycle()
+                        }
+                    }
+                    exporting = false
+                    toastMsg = res.fold(
+                        onSuccess = { saved -> "Saved ${saved.name}" },
+                        onFailure = { e -> "Save failed: ${e.message}" },
                     )
+                }
+            }
+        }
+
+        val photoViewport: @Composable (Modifier) -> Unit = { vpMod ->
+            Box(
+                modifier = vpMod
                     .pointerInput(showEditor) {
                         detectTapGestures(
                             onTap = { if (!showEditor) chromeVisible = !chromeVisible },
@@ -490,22 +516,31 @@ private fun PhotoViewerContent(
                     }
                 }
             }
+        }
 
-            // Docked RAW Studio below the photo viewport (never covers the photo!)
-            if (showEditor && decoded != null) {
+        if (isTabletLayout && showEditor && decoded != null) {
+            // Tablet / Desktop: Unobstructed HDR photo on the LEFT/CENTER, RAW Studio docked on the RIGHT!
+            Row(Modifier.fillMaxSize()) {
+                photoViewport(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(top = 66.dp, start = 16.dp, end = 8.dp, bottom = 12.dp),
+                )
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(340.dp)
+                        .fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.statusBars)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(top = 66.dp, end = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (toastMsg != null) {
-                        Surface(
-                            shape = OneUiShapes.Capsule,
-                            color = Color(0xE63A3A3D),
-                        ) {
+                        Surface(shape = OneUiShapes.Capsule, color = Color(0xE63A3A3D)) {
                             Text(
                                 text = toastMsg!!,
                                 style = MaterialTheme.typography.labelMedium,
@@ -518,44 +553,72 @@ private fun PhotoViewerContent(
                         adjustments = adjustments,
                         histogram = histogram,
                         isHdr = isHdr,
+                        sidePanelMode = true,
                         compareOriginal = compareOriginal,
                         exporting = exporting,
                         canSave = currentFile != null,
                         onAdjustmentsChange = { adjustments = it; compareOriginal = false },
-                        onAutoEnhance = {
-                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
-                            scope.launch {
-                                val auto = withContext(Dispatchers.Default) { PhotoEditorEngine.autoEnhance(bmp) }
-                                adjustments = auto
-                                compareOriginal = false
-                                toastMsg = "Auto-enhanced"
-                            }
-                        },
+                        onAutoEnhance = onAutoEnhanceAction,
                         onRotate90 = { rotationDeg = (rotationDeg + 90f) % 360f },
                         onToggleCompare = { compareOriginal = !compareOriginal },
                         onReset = { adjustments = PhotoAdjustments(); rotationDeg = 0f; compareOriginal = false },
-                        onSaveCopy = { fmt ->
-                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
-                            val file = currentFile ?: return@PhotoEditorStudioPanel
-                            val dir = file.parentFile ?: return@PhotoEditorStudioPanel
-                            exporting = true
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg)
-                                    try {
-                                        PhotoFormatEngine.exportConverted(rendered, file.name, dir, fmt)
-                                    } finally {
-                                        if (rendered !== bmp) rendered.recycle()
-                                    }
-                                }
-                                exporting = false
-                                toastMsg = res.fold(
-                                    onSuccess = { saved -> "Saved ${saved.name}" },
-                                    onFailure = { e -> "Save failed: ${e.message}" },
+                        onSaveCopy = onSaveCopyAction,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
+            }
+        } else {
+            // Phone (or non-editing view): Photo cleanly in the upper room, single-slider studio dock at the bottom.
+            Column(Modifier.fillMaxSize()) {
+                photoViewport(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            if (showEditor) {
+                                Modifier
+                                    .windowInsetsPadding(WindowInsets.statusBars)
+                                    .padding(top = 64.dp, start = 10.dp, end = 10.dp, bottom = 6.dp)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                )
+                if (showEditor && decoded != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (toastMsg != null) {
+                            Surface(shape = OneUiShapes.Capsule, color = Color(0xE63A3A3D)) {
+                                Text(
+                                    text = toastMsg!!,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                 )
                             }
-                        },
-                    )
+                        }
+                        PhotoEditorStudioPanel(
+                            adjustments = adjustments,
+                            histogram = histogram,
+                            isHdr = isHdr,
+                            sidePanelMode = false,
+                            compareOriginal = compareOriginal,
+                            exporting = exporting,
+                            canSave = currentFile != null,
+                            onAdjustmentsChange = { adjustments = it; compareOriginal = false },
+                            onAutoEnhance = onAutoEnhanceAction,
+                            onRotate90 = { rotationDeg = (rotationDeg + 90f) % 360f },
+                            onToggleCompare = { compareOriginal = !compareOriginal },
+                            onReset = { adjustments = PhotoAdjustments(); rotationDeg = 0f; compareOriginal = false },
+                            onSaveCopy = onSaveCopyAction,
+                        )
+                    }
                 }
             }
         }

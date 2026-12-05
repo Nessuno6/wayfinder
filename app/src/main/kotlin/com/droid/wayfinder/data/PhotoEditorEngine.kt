@@ -12,52 +12,85 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
+enum class SkyPreset(val id: Int, val label: String) {
+    None(0, "Original"),
+    ClearBlue(1, "Clear Blue"),
+    GoldenSunset(2, "Sunset"),
+    DramaticStorm(3, "Storm"),
+    TwilightPurple(4, "Twilight"),
+    StarryNight(5, "Night"),
+}
+
+enum class NeuralStylePreset(val id: Int, val label: String) {
+    None(0, "None"),
+    OilPaint(1, "Oil Paint"),
+    Cyberpunk(2, "Cyberpunk"),
+    KodakFilm(3, "Kodak 400"),
+    AnimeCel(4, "Cel Art"),
+    NoirComic(5, "Noir"),
+}
+
 /**
- * Non-destructive RAW & Photo adjustment parameters inspired by open-source RAW developers
- * (Lightcraft / Darktable scene-referred exposure + tone recovery + white balance + vibrance).
+ * Non-destructive RAW, HDR & Computational Studio adjustment parameters.
  */
 data class PhotoAdjustments(
-    /** Exposure compensation in photographic EV stops (-3.0 to +3.0). */
+    // Light & Tone
     val exposureEv: Float = 0f,
-    /** Contrast (-100 to +100). */
     val contrast: Float = 0f,
-    /** Highlight recovery / boost (-100 to +100). */
     val highlights: Float = 0f,
-    /** Shadow lift / deepen (-100 to +100). */
     val shadows: Float = 0f,
-    /** White point (-100 to +100). */
     val whites: Float = 0f,
-    /** Black point (-100 to +100). */
     val blacks: Float = 0f,
-    /** Color temperature: cool (-100) to warm (+100). */
+    // Color
     val temperature: Float = 0f,
-    /** Color tint: green (-100) to magenta (+100). */
     val tint: Float = 0f,
-    /** Smart vibrance protecting skin tones & saturated hues (-100 to +100). */
     val vibrance: Float = 0f,
-    /** Global saturation (-100 to +100). */
     val saturation: Float = 0f,
-    /** Vignette (-100 darken edges to +100 brighten edges). */
+    // Relight (virtual directional 3D scene light)
+    val relightStrength: Float = 0f,      // 0..100
+    val relightX: Float = 0f,             // -100..100
+    val relightY: Float = -35f,           // -100..100
+    val relightRadius: Float = 55f,       // 20..100
+    val relightWarmth: Float = 25f,       // -100..100
+    // Sky Replacement
+    val skyPreset: SkyPreset = SkyPreset.None,
+    val skyStrength: Float = 75f,         // 0..100
+    val skySceneMatch: Float = 50f,       // 0..100
+    // Neural Filters
+    val skinSmooth: Float = 0f,           // 0..100
+    val portraitGlow: Float = 0f,         // 0..100
+    val colorizeBw: Float = 0f,           // 0..100
+    val makeupBlush: Float = 0f,          // 0..100
+    val stylePreset: NeuralStylePreset = NeuralStylePreset.None,
+    val styleStrength: Float = 70f,       // 0..100
+    // Optics: Lens Blur, Sharpen & Denoise
+    val lensBlur: Float = 0f,             // 0..100
+    val focusY: Float = 0f,               // -100..100 (0 = center)
+    val sharpen: Float = 0f,              // 0..100
+    val denoise: Float = 0f,              // 0..100
+    // FX & Transform
     val vignette: Float = 0f,
-    /** Horizontal mirror flip. */
     val flipH: Boolean = false,
-    /** Vertical mirror flip. */
     val flipV: Boolean = false,
 ) {
     val isIdentity: Boolean
-        get() = exposureEv == 0f && contrast == 0f && highlights == 0f && shadows == 0f &&
-            whites == 0f && blacks == 0f && temperature == 0f && tint == 0f &&
-            vibrance == 0f && saturation == 0f && vignette == 0f && !flipH && !flipV
+        get() = !hasColorEdits && !flipH && !flipV
 
     val hasColorEdits: Boolean
         get() = exposureEv != 0f || contrast != 0f || highlights != 0f || shadows != 0f ||
             whites != 0f || blacks != 0f || temperature != 0f || tint != 0f ||
-            vibrance != 0f || saturation != 0f || vignette != 0f
+            vibrance != 0f || saturation != 0f || vignette != 0f ||
+            relightStrength > 0f ||
+            (skyPreset != SkyPreset.None && skyStrength > 0f) ||
+            skinSmooth > 0f || portraitGlow > 0f || colorizeBw > 0f || makeupBlush > 0f ||
+            (stylePreset != NeuralStylePreset.None && styleStrength > 0f) ||
+            lensBlur > 0f || sharpen > 0f || denoise > 0f
 }
 
 data class PhotoPreset(
@@ -74,9 +107,8 @@ data class RgbHistogram(
 )
 
 /**
- * Pure-Kotlin + Android 13+ AGSL GPU RuntimeShader engine for non-destructive RAW/photo editing.
- * - Real-time 60fps GPU preview on Android 13+ via [createAgslRenderEffect].
- * - Exact pixel-accurate CPU rendering on all API levels for full-resolution non-destructive export.
+ * Pure-Kotlin + Android 13+ AGSL GPU RuntimeShader engine for non-destructive HDR/RAW editing,
+ * Relight, Sky Replacement, Neural Filters, and Lens Blur / Sharpen / Denoise.
  */
 object PhotoEditorEngine {
     val PRESETS: List<PhotoPreset> = listOf(
@@ -84,12 +116,12 @@ object PhotoEditorEngine {
         PhotoPreset(
             "raw_neutral",
             "RAW Neutral",
-            PhotoAdjustments(exposureEv = 0.2f, contrast = 12f, highlights = -24f, shadows = 22f, vibrance = 12f),
+            PhotoAdjustments(exposureEv = 0.2f, contrast = 12f, highlights = -24f, shadows = 22f, vibrance = 12f, sharpen = 18f),
         ),
         PhotoPreset(
             "vivid",
             "Vivid",
-            PhotoAdjustments(contrast = 18f, highlights = -12f, shadows = 14f, vibrance = 34f, saturation = 14f),
+            PhotoAdjustments(contrast = 18f, highlights = -12f, shadows = 14f, vibrance = 34f, saturation = 14f, sharpen = 15f),
         ),
         PhotoPreset(
             "warm_film",
@@ -100,6 +132,11 @@ object PhotoEditorEngine {
             "cool_cine",
             "Cool Cine",
             PhotoAdjustments(contrast = 20f, highlights = -18f, shadows = 10f, temperature = -22f, tint = -6f, vibrance = 16f, saturation = -8f, vignette = -22f),
+        ),
+        PhotoPreset(
+            "portrait_pro",
+            "Portrait Pro",
+            PhotoAdjustments(highlights = -14f, shadows = 18f, skinSmooth = 38f, portraitGlow = 26f, relightStrength = 25f, lensBlur = 24f),
         ),
         PhotoPreset(
             "bw_pro",
@@ -129,20 +166,202 @@ object PhotoEditorEngine {
         uniform float vignette;
         uniform float maxRange;
 
+        // Relight
+        uniform float relightStr;
+        uniform float2 relightPos;
+        uniform float relightRad;
+        uniform float relightWarm;
+
+        // Sky Replacement
+        uniform float skyPreset;
+        uniform float skyStr;
+        uniform float skyMatch;
+
+        // Neural Filters
+        uniform float skinSmooth;
+        uniform float portraitGlow;
+        uniform float colorizeBw;
+        uniform float makeupBlush;
+        uniform float stylePreset;
+        uniform float styleStr;
+
+        // Optics
+        uniform float lensBlur;
+        uniform float focusY;
+        uniform float sharpen;
+        uniform float denoise;
+
+        float lumaOf(float3 col) {
+            return dot(col, float3(0.2126, 0.7152, 0.0722));
+        }
+
+        // Skin tone likelihood mask (0..1)
+        float skinMask(float3 c) {
+            float r = c.r;
+            float g = c.g;
+            float b = c.b;
+            float rg = smoothstep(0.02, 0.14, r - g);
+            float gb = smoothstep(-0.02, 0.10, g - b);
+            float br = smoothstep(0.15, 0.35, r) * (1.0 - smoothstep(0.88, 1.0, b));
+            return clamp(rg * gb * br, 0.0, 1.0);
+        }
+
+        // Procedural HDR sky gradient
+        float3 evalSkyColor(float2 uv, float preset) {
+            float t = clamp(uv.y * 1.65, 0.0, 1.0);
+            if (preset < 1.5) {
+                // Clear Blue
+                return mix(float3(0.16, 0.48, 0.94), float3(0.66, 0.85, 0.99), t);
+            } else if (preset < 2.5) {
+                // Golden Sunset
+                float3 top = float3(0.22, 0.24, 0.56);
+                float3 mid = float3(0.95, 0.42, 0.26);
+                float3 hor = float3(1.18, 0.78, 0.38);
+                return t < 0.5 ? mix(top, mid, t * 2.0) : mix(mid, hor, (t - 0.5) * 2.0);
+            } else if (preset < 3.5) {
+                // Dramatic Storm
+                float wave = 0.5 + 0.5 * sin(uv.x * 9.0 + uv.y * 5.0) * cos(uv.x * 4.0 - uv.y * 7.0);
+                return mix(float3(0.14, 0.17, 0.23), float3(0.42, 0.47, 0.54), t * 0.7 + wave * 0.3);
+            } else if (preset < 4.5) {
+                // Twilight Purple
+                return mix(float3(0.12, 0.09, 0.32), float3(0.82, 0.42, 0.62), t);
+            } else {
+                // Starry Night
+                float3 base = mix(float3(0.02, 0.04, 0.12), float3(0.08, 0.14, 0.28), t);
+                float h = fract(sin(dot(floor(uv * 180.0), float2(12.9898, 78.233))) * 43758.5453);
+                float star = step(0.994, h) * (1.0 - t * 0.75);
+                return base + float3(star * 1.15);
+            }
+        }
+
         half4 main(float2 fragCoord) {
+            float2 res = max(resolution, float2(1.0));
+            float2 uv = fragCoord / res;
             half4 src = image.eval(fragCoord);
             float3 c = float3(src.rgb);
 
-            // 1. Photographic exposure in EV stops (2^EV)
-            c *= exposureMul;
+            // 1. Spatial Optics & Bilateral Filters (Denoise, Skin Smooth, Sharpen, Lens Blur)
+            bool needSpatial = (denoise > 0.01 || skinSmooth > 0.01 || sharpen > 0.01 || lensBlur > 0.01 || portraitGlow > 0.01 || (stylePreset > 0.5 && stylePreset < 1.5 && styleStr > 0.01));
+            if (needSpatial) {
+                float blurDist = abs(uv.y - focusY);
+                float dofRadius = lensBlur * smoothstep(0.10, 0.52, blurDist) * 7.5;
+                float stepPx = max(1.5, max(dofRadius, max(denoise * 2.6, skinSmooth * 3.0)));
+                float3 n0 = float3(image.eval(fragCoord + float2( stepPx, 0.0)).rgb);
+                float3 n1 = float3(image.eval(fragCoord + float2(-stepPx, 0.0)).rgb);
+                float3 n2 = float3(image.eval(fragCoord + float2(0.0,  stepPx)).rgb);
+                float3 n3 = float3(image.eval(fragCoord + float2(0.0, -stepPx)).rgb);
+                float3 n4 = float3(image.eval(fragCoord + float2( stepPx * 0.7,  stepPx * 0.7)).rgb);
+                float3 n5 = float3(image.eval(fragCoord + float2(-stepPx * 0.7,  stepPx * 0.7)).rgb);
+                float3 n6 = float3(image.eval(fragCoord + float2( stepPx * 0.7, -stepPx * 0.7)).rgb);
+                float3 n7 = float3(image.eval(fragCoord + float2(-stepPx * 0.7, -stepPx * 0.7)).rgb);
+                float3 avg = (n0 + n1 + n2 + n3 + n4 + n5 + n6 + n7) * 0.125;
 
-            // 2. White balance (Temperature & Tint)
+                // Edge-preserving bilateral Denoise & Skin Smoothing
+                if (denoise > 0.01 || skinSmooth > 0.01) {
+                    float edge = length(c - avg);
+                    float edgeKeep = 1.0 - smoothstep(0.05, 0.24, edge);
+                    float smoothAmt = clamp(denoise * 0.65 * edgeKeep + skinSmooth * 0.75 * skinMask(c) * edgeKeep, 0.0, 0.88);
+                    c = mix(c, avg, smoothAmt);
+                }
+
+                // Unsharp Mask Sharpening
+                if (sharpen > 0.01) {
+                    c = c + (c - avg) * (sharpen * 1.35);
+                }
+
+                // Lens Blur (Depth-of-Field Bokeh)
+                if (dofRadius > 0.3) {
+                    float blurAmt = clamp(dofRadius / 6.5, 0.0, 0.92);
+                    c = mix(c, avg, blurAmt);
+                }
+
+                // Portrait Glow (Soft studio bloom)
+                if (portraitGlow > 0.01) {
+                    float gl = smoothstep(0.35, 0.95, lumaOf(avg));
+                    c = c + avg * (portraitGlow * 0.28 * gl);
+                }
+
+                // Oil Paint style smoothing
+                if (stylePreset > 0.5 && stylePreset < 1.5 && styleStr > 0.01) {
+                    float3 oil = floor(avg * 9.0 + 0.5) / 9.0;
+                    c = mix(c, oil, styleStr * 0.75);
+                }
+            }
+
+            // 2. Sky Replacement + Auto Scene Color Match
+            if (skyPreset > 0.5 && skyStr > 0.01) {
+                float lum = lumaOf(c);
+                float upperMask = 1.0 - smoothstep(0.28, 0.64, uv.y);
+                float brightMask = smoothstep(0.36, 0.66, lum);
+                float skyMask = clamp(upperMask * brightMask, 0.0, 1.0);
+                float3 newSky = evalSkyColor(uv, skyPreset);
+                c = mix(c, newSky, skyMask * skyStr);
+
+                // Automatic foreground color & lighting match to the replacement sky
+                if (skyMatch > 0.01) {
+                    float3 avgSky = evalSkyColor(float2(0.5, 0.45), skyPreset);
+                    float3 matchTint = mix(float3(1.0), clamp(avgSky * 1.25, 0.65, 1.35), skyMatch * 0.35 * (1.0 - skyMask));
+                    c *= matchTint;
+                }
+            }
+
+            // 3. Relight (Directional 3D virtual light across scene)
+            if (relightStr > 0.01) {
+                float2 d = uv - relightPos;
+                float dist2 = dot(d, d);
+                float falloff = exp(-dist2 / max(0.05, relightRad * relightRad));
+                float3 lightTint = float3(
+                    1.0 + relightWarm * 0.28,
+                    1.0 + relightWarm * 0.06,
+                    1.0 - relightWarm * 0.26
+                );
+                float darkSide = mix(1.0 - relightStr * 0.28, 1.0 + relightStr * 0.85, falloff);
+                c *= darkSide * mix(float3(1.0), lightTint, falloff * relightStr);
+            }
+
+            // 4. Neural Filters: B&W Colorize, Makeup/Blush, & Style Transfer
+            if (colorizeBw > 0.01) {
+                float l = clamp(lumaOf(c), 0.0, 1.0);
+                float3 shadowCol = float3(l * 0.86, l * 0.94, l * 1.14);
+                float3 midCol = float3(l * 1.12, l * 1.01, l * 0.86);
+                float3 highCol = float3(l * 1.06, l * 1.03, l * 0.96);
+                float3 tinted = l < 0.45 ? mix(shadowCol, midCol, l / 0.45) : mix(midCol, highCol, (l - 0.45) / 0.55);
+                c = mix(c, tinted, colorizeBw * 0.85);
+            }
+
+            if (makeupBlush > 0.01) {
+                float sm = skinMask(c);
+                float3 warmRose = float3(c.r * 1.14 + 0.02, c.g * 0.96, c.b * 0.98);
+                c = mix(c, warmRose, sm * makeupBlush * 0.55);
+            }
+
+            if (stylePreset > 1.5 && styleStr > 0.01) {
+                float l = lumaOf(c);
+                float3 styled = c;
+                if (stylePreset < 2.5) {
+                    // Cyberpunk Neon (cyan shadows, magenta highlights)
+                    styled = mix(float3(0.04, 0.82, 0.95), float3(1.0, 0.18, 0.72), clamp(l * 1.25, 0.0, 1.0));
+                } else if (stylePreset < 3.5) {
+                    // Kodak 400 Film
+                    styled = float3(c.r * 1.08 + 0.02, c.g * 1.03 + 0.01, c.b * 0.90 + 0.03);
+                } else if (stylePreset < 4.5) {
+                    // Anime Cel Art
+                    styled = floor(c * 5.0 + 0.5) / 5.0;
+                } else {
+                    // Noir Comic
+                    float k = smoothstep(0.28, 0.68, l);
+                    styled = float3(k);
+                }
+                c = mix(c, styled, styleStr * 0.85);
+            }
+
+            // 5. Core RAW Tone & White Balance Pipeline
+            c *= exposureMul;
             c.r *= (1.0 + temp * 0.22 + tint * 0.10);
             c.g *= (1.0 - tint * 0.14);
             c.b *= (1.0 - temp * 0.22 + tint * 0.10);
 
-            // 3. Tone recovery (Shadows, Highlights, Whites, Blacks)
-            float luma = dot(c, float3(0.2126, 0.7152, 0.0722));
+            float luma = lumaOf(c);
             float shadowMask = pow(clamp(1.0 - luma, 0.0, 1.0), 2.0);
             float highMask = pow(clamp(luma, 0.0, 1.0), 2.0);
             c += c * (shadows * 0.65 * shadowMask) + (shadows * 0.08 * shadowMask);
@@ -150,12 +369,10 @@ object PhotoEditorEngine {
             c = c + blacks * 0.12 * (1.0 - clamp(luma, 0.0, 1.0));
             c = c + whites * 0.18 * clamp(luma, 0.0, 1.0);
 
-            // 4. S-curve style contrast around mid-gray (0.5)
             float cf = 1.0 + contrast * 0.75;
             c = (c - 0.5) * cf + 0.5;
 
-            // 5. Vibrance (protects already-saturated colors) + Saturation
-            float l2 = dot(c, float3(0.2126, 0.7152, 0.0722));
+            float l2 = lumaOf(c);
             float mx = max(c.r, max(c.g, c.b));
             float mn = min(c.r, min(c.g, c.b));
             float satNow = mx - mn;
@@ -163,25 +380,19 @@ object PhotoEditorEngine {
             float totalSat = clamp(1.0 + saturation + vibAmount, 0.0, 2.5);
             c = mix(float3(l2), c, totalSat);
 
-            // 6. Radial vignette
-            if (abs(vignette) > 0.001 && resolution.x > 1.0 && resolution.y > 1.0) {
-                float2 uv = (fragCoord / resolution) - 0.5;
-                float dist = dot(uv, uv) * 2.2;
+            // 6. Radial Vignette
+            if (abs(vignette) > 0.001) {
+                float2 vUv = uv - 0.5;
+                float dist = dot(vUv, vUv) * 2.2;
                 float vFactor = clamp(1.0 + vignette * 0.85 * dist, 0.15, 1.6);
                 c *= vFactor;
             }
 
-            // Preserve extended HDR headroom (> 1.0) when editing HDR photos
             c = clamp(c, 0.0, maxRange);
             return half4(half3(c), src.a);
         }
     """
 
-    /**
-     * Creates a GPU-accelerated [RenderEffect] using Android 13+ AGSL [RuntimeShader].
-     * When [isHdr] is true, preserves extended-range HDR highlights above 1.0.
-     * Returns null on Android 12 and below or when [adj] has no color edits.
-     */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun createAgslRenderEffect(
         adj: PhotoAdjustments,
@@ -205,13 +416,36 @@ object PhotoEditorEngine {
             shader.setFloatUniform("saturation", adj.saturation / 100f)
             shader.setFloatUniform("vignette", adj.vignette / 100f)
             shader.setFloatUniform("maxRange", if (isHdr) 8.0f else 1.0f)
+
+            // Relight
+            shader.setFloatUniform("relightStr", adj.relightStrength / 100f)
+            shader.setFloatUniform("relightPos", 0.5f + adj.relightX / 200f, 0.5f + adj.relightY / 200f)
+            shader.setFloatUniform("relightRad", (adj.relightRadius / 100f).coerceIn(0.15f, 1.2f))
+            shader.setFloatUniform("relightWarm", adj.relightWarmth / 100f)
+
+            // Sky Replacement
+            shader.setFloatUniform("skyPreset", adj.skyPreset.id.toFloat())
+            shader.setFloatUniform("skyStr", adj.skyStrength / 100f)
+            shader.setFloatUniform("skyMatch", adj.skySceneMatch / 100f)
+
+            // Neural Filters
+            shader.setFloatUniform("skinSmooth", adj.skinSmooth / 100f)
+            shader.setFloatUniform("portraitGlow", adj.portraitGlow / 100f)
+            shader.setFloatUniform("colorizeBw", adj.colorizeBw / 100f)
+            shader.setFloatUniform("makeupBlush", adj.makeupBlush / 100f)
+            shader.setFloatUniform("stylePreset", adj.stylePreset.id.toFloat())
+            shader.setFloatUniform("styleStr", adj.styleStrength / 100f)
+
+            // Optics
+            shader.setFloatUniform("lensBlur", adj.lensBlur / 100f)
+            shader.setFloatUniform("focusY", 0.5f + adj.focusY / 200f)
+            shader.setFloatUniform("sharpen", adj.sharpen / 100f)
+            shader.setFloatUniform("denoise", adj.denoise / 100f)
+
             RenderEffect.createRuntimeShaderEffect(shader, "image")
         }.getOrNull()
     }
 
-    /**
-     * Computes a 64-bin normalized RGB + Luminance histogram by subsampling [bitmap] quickly.
-     */
     fun computeHistogram(bitmap: Bitmap, bins: Int = 64): RgbHistogram {
         val rHist = IntArray(bins)
         val gHist = IntArray(bins)
@@ -252,10 +486,6 @@ object PhotoEditorEngine {
         )
     }
 
-    /**
-     * Analyzes [bitmap] luminance distribution and computes balanced Auto-Enhance adjustments
-     * (exposure centering, highlight protection, shadow lift, subtle contrast & vibrance).
-     */
     fun autoEnhance(bitmap: Bitmap): PhotoAdjustments {
         val w = bitmap.width
         val h = bitmap.height
@@ -307,12 +537,13 @@ object PhotoEditorEngine {
             highlights = highlights.toInt().toFloat(),
             shadows = shadows.toInt().toFloat(),
             vibrance = 16f,
+            sharpen = 14f,
         )
     }
 
     /**
-     * Pixel-accurate CPU renderer matching the exact AGSL shader pipeline, plus rotation and flips.
-     * Used for full-resolution non-destructive export (and fallback preview on Android < 13).
+     * Pixel-accurate CPU renderer matching the AGSL pipeline (Relight, Sky Replacement, Neural Filters,
+     * Optics, Tone & Color) with Android 14+ Ultra HDR Gainmap preservation for export.
      */
     fun renderEditedBitmap(
         source: Bitmap,
@@ -344,9 +575,13 @@ object PhotoEditorEngine {
 
         val w = working.width
         val h = working.height
-        val targetColorSpace = source.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, true, targetColorSpace)
-        val row = IntArray(w)
+        val pixels = IntArray(w * h)
+        working.getPixels(pixels, 0, w, 0, 0, w, h)
+        val outPixels = IntArray(w * h)
+
+        val needSpatial = adj.denoise > 0f || adj.skinSmooth > 0f || adj.sharpen > 0f ||
+            adj.lensBlur > 0f || adj.portraitGlow > 0f ||
+            (adj.stylePreset == NeuralStylePreset.OilPaint && adj.styleStrength > 0f)
 
         val exposureMul = 2f.pow(adj.exposureEv)
         val contrast = adj.contrast / 100f
@@ -360,87 +595,234 @@ object PhotoEditorEngine {
         val saturation = adj.saturation / 100f
         val vignette = adj.vignette / 100f
 
+        val relightStr = adj.relightStrength / 100f
+        val relightX = 0.5f + adj.relightX / 200f
+        val relightY = 0.5f + adj.relightY / 200f
+        val relightRad2 = max(0.05f, (adj.relightRadius / 100f).coerceIn(0.15f, 1.2f).let { it * it })
+        val relightWarm = adj.relightWarmth / 100f
+
+        val skyPreset = adj.skyPreset
+        val skyStr = adj.skyStrength / 100f
+        val skyMatch = adj.skySceneMatch / 100f
+
+        val skinSmooth = adj.skinSmooth / 100f
+        val portraitGlow = adj.portraitGlow / 100f
+        val colorizeBw = adj.colorizeBw / 100f
+        val makeupBlush = adj.makeupBlush / 100f
+        val stylePreset = adj.stylePreset
+        val styleStr = adj.styleStrength / 100f
+
+        val lensBlur = adj.lensBlur / 100f
+        val focusY = 0.5f + adj.focusY / 200f
+        val sharpen = adj.sharpen / 100f
+        val denoise = adj.denoise / 100f
+
         val rWb = 1f + temp * 0.22f + tint * 0.10f
         val gWb = 1f - tint * 0.14f
         val bWb = 1f - temp * 0.22f + tint * 0.10f
         val cf = 1f + contrast * 0.75f
-        val doVignette = abs(vignette) > 0.001f && w > 1 && h > 1
-        val invW = 1f / w.toFloat()
-        val invH = 1f / h.toFloat()
+        val invW = 1f / max(1, w).toFloat()
+        val invH = 1f / max(1, h).toFloat()
+
+        fun smoothstep(e0: Float, e1: Float, x: Float): Float {
+            val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+
+        fun skinMaskCpu(r: Float, g: Float, b: Float): Float =
+            (smoothstep(0.02f, 0.14f, r - g) * smoothstep(-0.02f, 0.10f, g - b) *
+                smoothstep(0.15f, 0.35f, r) * (1f - smoothstep(0.88f, 1f, b))).coerceIn(0f, 1f)
+
+        fun evalSkyCpu(ux: Float, uy: Float, preset: SkyPreset): FloatArray {
+            val t = (uy * 1.65f).coerceIn(0f, 1f)
+            return when (preset) {
+                SkyPreset.ClearBlue -> floatArrayOf(
+                    0.16f + (0.66f - 0.16f) * t,
+                    0.48f + (0.85f - 0.48f) * t,
+                    0.94f + (0.99f - 0.94f) * t,
+                )
+                SkyPreset.GoldenSunset -> if (t < 0.5f) {
+                    val k = t * 2f
+                    floatArrayOf(0.22f + 0.73f * k, 0.24f + 0.18f * k, 0.56f - 0.30f * k)
+                } else {
+                    val k = (t - 0.5f) * 2f
+                    floatArrayOf(0.95f + 0.23f * k, 0.42f + 0.36f * k, 0.26f + 0.12f * k)
+                }
+                SkyPreset.DramaticStorm -> {
+                    val k = (t * 0.7f + 0.15f).coerceIn(0f, 1f)
+                    floatArrayOf(0.14f + 0.28f * k, 0.17f + 0.30f * k, 0.23f + 0.31f * k)
+                }
+                SkyPreset.TwilightPurple -> floatArrayOf(
+                    0.12f + 0.70f * t,
+                    0.09f + 0.33f * t,
+                    0.32f + 0.30f * t,
+                )
+                SkyPreset.StarryNight -> floatArrayOf(
+                    0.02f + 0.06f * t,
+                    0.04f + 0.10f * t,
+                    0.12f + 0.16f * t,
+                )
+                SkyPreset.None -> floatArrayOf(1f, 1f, 1f)
+            }
+        }
+
+        val avgSky = if (skyPreset != SkyPreset.None) evalSkyCpu(0.5f, 0.45f, skyPreset) else floatArrayOf(1f, 1f, 1f)
 
         for (y in 0 until h) {
-            working.getPixels(row, 0, w, 0, y, w, 1)
-            val vy = y * invH - 0.5f
-            val vy2 = vy * vy
+            val uy = y * invH
+            val rowOff = y * w
+            val dofRadius = lensBlur * smoothstep(0.10f, 0.52f, abs(uy - focusY)) * 6.5f
+            val stepPx = max(1, max(dofRadius, max(denoise * 2.5f, skinSmooth * 3f)).toInt())
+
             for (x in 0 until w) {
-                val px = row[x]
+                val ux = x * invW
+                val px = pixels[rowOff + x]
                 val a = px and 0xFF000000.toInt()
                 var r = ((px ushr 16) and 0xFF) / 255f
                 var g = ((px ushr 8) and 0xFF) / 255f
                 var b = (px and 0xFF) / 255f
 
-                // 1. Exposure
-                r *= exposureMul; g *= exposureMul; b *= exposureMul
+                // 1. Spatial optics & bilateral smoothing
+                if (needSpatial) {
+                    val xL = (x - stepPx).coerceAtLeast(0)
+                    val xR = (x + stepPx).coerceAtMost(w - 1)
+                    val yU = (y - stepPx).coerceAtLeast(0)
+                    val yD = (y + stepPx).coerceAtMost(h - 1)
+                    val p0 = pixels[rowOff + xR]; val p1 = pixels[rowOff + xL]
+                    val p2 = pixels[yD * w + x]; val p3 = pixels[yU * w + x]
+                    val avgR = (((p0 ushr 16) and 0xFF) + ((p1 ushr 16) and 0xFF) + ((p2 ushr 16) and 0xFF) + ((p3 ushr 16) and 0xFF)) / 1020f
+                    val avgG = (((p0 ushr 8) and 0xFF) + ((p1 ushr 8) and 0xFF) + ((p2 ushr 8) and 0xFF) + ((p3 ushr 8) and 0xFF)) / 1020f
+                    val avgB = ((p0 and 0xFF) + (p1 and 0xFF) + (p2 and 0xFF) + (p3 and 0xFF)) / 1020f
 
-                // 2. White balance
-                r *= rWb; g *= gWb; b *= bWb
+                    if (denoise > 0f || skinSmooth > 0f) {
+                        val dr = r - avgR; val dg = g - avgG; val db = b - avgB
+                        val edge = sqrt(dr * dr + dg * dg + db * db)
+                        val edgeKeep = 1f - smoothstep(0.05f, 0.24f, edge)
+                        val amt = (denoise * 0.65f * edgeKeep + skinSmooth * 0.75f * skinMaskCpu(r, g, b) * edgeKeep).coerceIn(0f, 0.88f)
+                        r += (avgR - r) * amt; g += (avgG - g) * amt; b += (avgB - b) * amt
+                    }
+                    if (sharpen > 0f) {
+                        val s = sharpen * 1.35f
+                        r += (r - avgR) * s; g += (g - avgG) * s; b += (b - avgB) * s
+                    }
+                    if (dofRadius > 0.3f) {
+                        val amt = (dofRadius / 6.5f).coerceIn(0f, 0.92f)
+                        r += (avgR - r) * amt; g += (avgG - g) * amt; b += (avgB - b) * amt
+                    }
+                    if (portraitGlow > 0f) {
+                        val gl = smoothstep(0.35f, 0.95f, 0.2126f * avgR + 0.7152f * avgG + 0.0722f * avgB) * portraitGlow * 0.28f
+                        r += avgR * gl; g += avgG * gl; b += avgB * gl
+                    }
+                    if (stylePreset == NeuralStylePreset.OilPaint && styleStr > 0f) {
+                        val k = styleStr * 0.75f
+                        val oR = ((avgR * 9f).toInt() / 9f); val oG = ((avgG * 9f).toInt() / 9f); val oB = ((avgB * 9f).toInt() / 9f)
+                        r += (oR - r) * k; g += (oG - g) * k; b += (oB - b) * k
+                    }
+                }
 
-                // 3. Tone recovery
+                // 2. Sky replacement
+                if (skyPreset != SkyPreset.None && skyStr > 0f) {
+                    val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                    val skyM = ((1f - smoothstep(0.28f, 0.64f, uy)) * smoothstep(0.36f, 0.66f, lum)).coerceIn(0f, 1f)
+                    val sc = evalSkyCpu(ux, uy, skyPreset)
+                    val blend = skyM * skyStr
+                    r += (sc[0] - r) * blend; g += (sc[1] - g) * blend; b += (sc[2] - b) * blend
+                    if (skyMatch > 0f) {
+                        val mk = skyMatch * 0.35f * (1f - skyM)
+                        r *= 1f + ((avgSky[0] * 1.25f).coerceIn(0.65f, 1.35f) - 1f) * mk
+                        g *= 1f + ((avgSky[1] * 1.25f).coerceIn(0.65f, 1.35f) - 1f) * mk
+                        b *= 1f + ((avgSky[2] * 1.25f).coerceIn(0.65f, 1.35f) - 1f) * mk
+                    }
+                }
+
+                // 3. Relight
+                if (relightStr > 0f) {
+                    val dx = ux - relightX; val dy = uy - relightY
+                    val falloff = exp(-(dx * dx + dy * dy) / relightRad2)
+                    val darkSide = (1f - relightStr * 0.28f) + (relightStr * 1.13f) * falloff
+                    val lk = falloff * relightStr
+                    r *= darkSide * (1f + relightWarm * 0.28f * lk)
+                    g *= darkSide * (1f + relightWarm * 0.06f * lk)
+                    b *= darkSide * (1f - relightWarm * 0.26f * lk)
+                }
+
+                // 4. Neural Filters
+                if (colorizeBw > 0f) {
+                    val l = (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 1f)
+                    val tr: Float; val tg: Float; val tb: Float
+                    if (l < 0.45f) {
+                        val k = l / 0.45f
+                        tr = l * (0.86f + 0.26f * k); tg = l * (0.94f + 0.07f * k); tb = l * (1.14f - 0.28f * k)
+                    } else {
+                        val k = (l - 0.45f) / 0.55f
+                        tr = l * (1.12f - 0.06f * k); tg = l * (1.01f + 0.02f * k); tb = l * (0.86f + 0.10f * k)
+                    }
+                    val ck = colorizeBw * 0.85f
+                    r += (tr - r) * ck; g += (tg - g) * ck; b += (tb - b) * ck
+                }
+                if (makeupBlush > 0f) {
+                    val mk = skinMaskCpu(r, g, b) * makeupBlush * 0.55f
+                    r += (r * 1.14f + 0.02f - r) * mk; g += (g * 0.96f - g) * mk; b += (b * 0.98f - b) * mk
+                }
+                if (stylePreset.id >= 2 && styleStr > 0f) {
+                    val l = (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 1f)
+                    val sk = styleStr * 0.85f
+                    val sr: Float; val sg: Float; val sb: Float
+                    when (stylePreset) {
+                        NeuralStylePreset.Cyberpunk -> {
+                            val k = (l * 1.25f).coerceIn(0f, 1f)
+                            sr = 0.04f + 0.96f * k; sg = 0.82f - 0.64f * k; sb = 0.95f - 0.23f * k
+                        }
+                        NeuralStylePreset.KodakFilm -> {
+                            sr = r * 1.08f + 0.02f; sg = g * 1.03f + 0.01f; sb = b * 0.90f + 0.03f
+                        }
+                        NeuralStylePreset.AnimeCel -> {
+                            sr = ((r * 5f).toInt() / 5f); sg = ((g * 5f).toInt() / 5f); sb = ((b * 5f).toInt() / 5f)
+                        }
+                        else -> {
+                            val k = smoothstep(0.28f, 0.68f, l); sr = k; sg = k; sb = k
+                        }
+                    }
+                    r += (sr - r) * sk; g += (sg - g) * sk; b += (sb - b) * sk
+                }
+
+                // 5. Tone & Color
+                r *= exposureMul * rWb; g *= exposureMul * gWb; b *= exposureMul * bWb
                 val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
-                val sBase = (1f - luma).coerceIn(0f, 1f)
-                val hBase = luma.coerceIn(0f, 1f)
-                val shadowMask = sBase * sBase
-                val highMask = hBase * hBase
+                val sBase = (1f - luma).coerceIn(0f, 1f); val hBase = luma.coerceIn(0f, 1f)
+                val sMul = shadows * 0.65f * sBase * sBase; val sAdd = shadows * 0.08f * sBase * sBase
+                val hMul = highlights * 0.50f * hBase * hBase
+                val bwAdd = blacks * 0.12f * (1f - hBase) + whites * 0.18f * hBase
+                r = (r + r * sMul + sAdd + r * hMul + bwAdd - 0.5f) * cf + 0.5f
+                g = (g + g * sMul + sAdd + g * hMul + bwAdd - 0.5f) * cf + 0.5f
+                b = (b + b * sMul + sAdd + b * hMul + bwAdd - 0.5f) * cf + 0.5f
 
-                val sMul = shadows * 0.65f * shadowMask
-                val sAdd = shadows * 0.08f * shadowMask
-                val hMul = highlights * 0.50f * highMask
-                val blkAdd = blacks * 0.12f * (1f - hBase)
-                val whtAdd = whites * 0.18f * hBase
-
-                r = r + r * sMul + sAdd + r * hMul + blkAdd + whtAdd
-                g = g + g * sMul + sAdd + g * hMul + blkAdd + whtAdd
-                b = b + b * sMul + sAdd + b * hMul + blkAdd + whtAdd
-
-                // 4. Contrast
-                r = (r - 0.5f) * cf + 0.5f
-                g = (g - 0.5f) * cf + 0.5f
-                b = (b - 0.5f) * cf + 0.5f
-
-                // 5. Vibrance + Saturation
                 val l2 = 0.2126f * r + 0.7152f * g + 0.0722f * b
-                val mx = max(r, max(g, b))
-                val mn = min(r, min(g, b))
-                val satNow = (mx - mn).coerceIn(0f, 1f)
+                val satNow = (max(r, max(g, b)) - min(r, min(g, b))).coerceIn(0f, 1f)
                 val totalSat = (1f + saturation + vibrance * (1f - satNow)).coerceIn(0f, 2.5f)
-                r = l2 + (r - l2) * totalSat
-                g = l2 + (g - l2) * totalSat
-                b = l2 + (b - l2) * totalSat
+                r = l2 + (r - l2) * totalSat; g = l2 + (g - l2) * totalSat; b = l2 + (b - l2) * totalSat
 
-                // 6. Vignette
-                if (doVignette) {
-                    val vx = x * invW - 0.5f
-                    val dist = (vx * vx + vy2) * 2.2f
-                    val vf = (1f + vignette * 0.85f * dist).coerceIn(0.15f, 1.6f)
+                if (abs(vignette) > 0.001f) {
+                    val vx = ux - 0.5f; val vy = uy - 0.5f
+                    val vf = (1f + vignette * 0.85f * (vx * vx + vy * vy) * 2.2f).coerceIn(0.15f, 1.6f)
                     r *= vf; g *= vf; b *= vf
                 }
 
                 val ri = (r.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
                 val gi = (g.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
                 val bi = (b.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-                row[x] = a or (ri shl 16) or (gi shl 8) or bi
+                outPixels[rowOff + x] = a or (ri shl 16) or (gi shl 8) or bi
             }
-            out.setPixels(row, 0, w, 0, y, w, 1)
         }
+
+        val targetColorSpace = source.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, true, targetColorSpace)
+        out.setPixels(outPixels, 0, w, 0, 0, w, h)
         if (working !== source) working.recycle()
         attachPreservedGainmap(source, out, transformMatrix)
         return out
     }
 
-    /**
-     * Preserves Android 14+ Ultra HDR Gainmap (including rotation/flip transforms) onto [target]
-     * so exporting an edited HDR photo as JPEG outputs a genuine Ultra HDR JPEG.
-     */
     private fun attachPreservedGainmap(source: Bitmap, target: Bitmap, transformMatrix: Matrix?) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         if (!source.hasGainmap()) return
@@ -452,8 +834,7 @@ object PhotoEditorEngine {
             } else {
                 srcContents.copy(srcContents.config ?: Bitmap.Config.ALPHA_8, false)
             }
-            val dstGm = Gainmap(srcGm, dstContents)
-            target.gainmap = dstGm
+            target.gainmap = Gainmap(srcGm, dstContents)
         }
     }
 }

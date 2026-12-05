@@ -112,6 +112,7 @@ import com.droid.wayfinder.data.formatSize
 import com.droid.wayfinder.ui.OneUiIcon
 import com.droid.wayfinder.ui.OneUiIcons
 import com.droid.wayfinder.ui.PhotoEditorStudioPanel
+import com.droid.wayfinder.ui.StudioMode
 import com.droid.wayfinder.ui.theme.OneUiShapes
 import com.droid.wayfinder.ui.theme.WayfinderTheme
 import com.droid.wayfinder.ui.theme.rememberDevicePopupShape
@@ -310,6 +311,7 @@ private fun PhotoViewerContent(
     var chromeVisible by remember { mutableStateOf(true) }
     var showInfo by remember { mutableStateOf(false) }
     var showEditor by remember(initialPath, initialUri) { mutableStateOf(startEditing) }
+    var studioMode by remember(initialPath, initialUri) { mutableStateOf(StudioMode.Edit) }
     var adjustments by remember { mutableStateOf(PhotoAdjustments()) }
     var compareOriginal by remember { mutableStateOf(false) }
     var histogram by remember { mutableStateOf<RgbHistogram?>(null) }
@@ -550,6 +552,8 @@ private fun PhotoViewerContent(
                         }
                     }
                     PhotoEditorStudioPanel(
+                        studioMode = studioMode,
+                        onStudioModeChange = { studioMode = it },
                         adjustments = adjustments,
                         histogram = histogram,
                         isHdr = isHdr,
@@ -604,6 +608,8 @@ private fun PhotoViewerContent(
                             }
                         }
                         PhotoEditorStudioPanel(
+                            studioMode = studioMode,
+                            onStudioModeChange = { studioMode = it },
                             adjustments = adjustments,
                             histogram = histogram,
                             isHdr = isHdr,
@@ -754,9 +760,23 @@ private fun PhotoViewerContent(
                             }
                         }
                     }
-                    GlassActionSlot(OneUiIcons.Edit, "RAW / Photo Editor", active = showEditor) {
-                        showEditor = !showEditor
-                        if (showEditor) showInfo = false
+                    GlassActionSlot(OneUiIcons.Edit, "Photo / RAW Editor", active = showEditor && studioMode == StudioMode.Edit) {
+                        if (showEditor && studioMode == StudioMode.Edit) {
+                            showEditor = false
+                        } else {
+                            studioMode = StudioMode.Edit
+                            showEditor = true
+                            showInfo = false
+                        }
+                    }
+                    GlassActionSlot(OneUiIcons.GalaxyAi, "AI Studio", active = showEditor && studioMode == StudioMode.Ai, activeColor = Color(0xFF8C7BFF)) {
+                        if (showEditor && studioMode == StudioMode.Ai) {
+                            showEditor = false
+                        } else {
+                            studioMode = StudioMode.Ai
+                            showEditor = true
+                            showInfo = false
+                        }
                     }
                     GlassActionSlot(OneUiIcons.DetailsPane, "Photo info (EXIF)", active = showInfo) {
                         showInfo = !showInfo
@@ -876,17 +896,18 @@ private fun GlassActionSlot(
     iconRes: Int,
     desc: String,
     active: Boolean = false,
+    activeColor: Color = Color(0xFF3E91FF),
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .background(if (active) Color(0xFF3E91FF).copy(alpha = 0.35f) else Color.Transparent)
+            .background(if (active) activeColor.copy(alpha = 0.35f) else Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        OneUiIcon(iconRes, desc, Modifier.size(19.dp), tint = if (active) Color(0xFF82B8FF) else Color.White)
+        OneUiIcon(iconRes, desc, Modifier.size(19.dp), tint = if (active) Color.White else Color.White)
     }
 }
 

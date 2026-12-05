@@ -44,6 +44,8 @@ object OneUiIcons {
     @DrawableRes val Copy = R.drawable.oui_copy
     @DrawableRes val Paste = R.drawable.oui_paste
     @DrawableRes val Edit = R.drawable.ic_oneui_edit
+    @DrawableRes val GalaxyAi = R.drawable.oui_galaxy_ai
+    @DrawableRes val ColorBrush = R.drawable.oui_color_adjustment
     @DrawableRes val Share = R.drawable.oui_share
     @DrawableRes val Sort = R.drawable.oui_sort
     @DrawableRes val Filter = R.drawable.oui_filter

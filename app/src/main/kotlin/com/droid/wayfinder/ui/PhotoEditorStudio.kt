@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,15 +65,22 @@ import com.droid.wayfinder.ui.theme.OneUiShapes
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class EditorCategory(val label: String) {
-    Presets("Presets"),
-    Light("Light"),
-    Color("Color"),
-    Relight("Relight"),
-    Sky("Sky"),
-    Neural("Neural"),
-    Optics("Optics"),
-    Transform("FX & Flip"),
+enum class StudioMode {
+    /** Standard RAW / Photo editing: Presets, Light, Color, FX & Flip. */
+    Edit,
+    /** Galaxy AI / Computational Studio: Relight, Sky Replacement, Neural Filters, Optics. */
+    Ai,
+}
+
+private enum class EditorCategory(val label: String, val mode: StudioMode) {
+    Presets("Presets", StudioMode.Edit),
+    Light("Light", StudioMode.Edit),
+    Color("Color", StudioMode.Edit),
+    Transform("FX & Flip", StudioMode.Edit),
+    Relight("Relight", StudioMode.Ai),
+    Sky("Sky", StudioMode.Ai),
+    Neural("Neural", StudioMode.Ai),
+    Optics("Optics", StudioMode.Ai),
 }
 
 private enum class LightTool(val label: String) {
@@ -151,6 +159,8 @@ private fun performSliderTick(view: View, strongDetent: Boolean = false) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PhotoEditorStudioPanel(
+    studioMode: StudioMode,
+    onStudioModeChange: (StudioMode) -> Unit,
     adjustments: PhotoAdjustments,
     histogram: RgbHistogram?,
     isHdr: Boolean,
@@ -167,7 +177,10 @@ fun PhotoEditorStudioPanel(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
-    var activeCategory by remember { mutableStateOf(EditorCategory.Light) }
+    val visibleCategories = remember(studioMode) { EditorCategory.entries.filter { it.mode == studioMode } }
+    var activeCategory by remember(studioMode) {
+        mutableStateOf(if (studioMode == StudioMode.Ai) EditorCategory.Relight else EditorCategory.Light)
+    }
     var activeLightTool by remember { mutableStateOf(LightTool.Exposure) }
     var activeColorTool by remember { mutableStateOf(ColorTool.Temperature) }
     var activeRelightTool by remember { mutableStateOf(RelightTool.Strength) }
@@ -195,6 +208,34 @@ fun PhotoEditorStudioPanel(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Segmented Mode Switcher: Edit (normal RAW/photo editing) vs AI Studio (Galaxy AI tools)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(OneUiShapes.Capsule)
+                    .background(Color(0x16FFFFFF))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ModeSegmentPill(
+                    iconRes = OneUiIcons.ColorBrush,
+                    label = "Edit",
+                    selected = studioMode == StudioMode.Edit,
+                    accent = Color(0xFF3E91FF),
+                    onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Edit) },
+                    modifier = Modifier.weight(1f),
+                )
+                ModeSegmentPill(
+                    iconRes = OneUiIcons.GalaxyAi,
+                    label = "AI Studio",
+                    selected = studioMode == StudioMode.Ai,
+                    accent = Color(0xFF8C7BFF),
+                    onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Ai) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
             // Header Row: Histogram + Compare / Reset / Save
             if (sidePanelMode) {
                 if (histogram != null) {
@@ -302,8 +343,12 @@ fun PhotoEditorStudioPanel(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    EditorCategory.entries.forEach { tab ->
-                        CategoryPill(tab.label, selected = tab == activeCategory) {
+                    visibleCategories.forEach { tab ->
+                        CategoryPill(
+                            label = tab.label,
+                            selected = tab == activeCategory,
+                            accent = if (studioMode == StudioMode.Ai) Color(0xFF8C7BFF) else Color(0xFF3E91FF),
+                        ) {
                             performSliderTick(view, false)
                             activeCategory = tab
                         }
@@ -562,11 +607,16 @@ fun PhotoEditorStudioPanel(
             // Bottom scrollable Category Strip on Phone
             if (!sidePanelMode) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    EditorCategory.entries.forEach { tab ->
-                        CategoryPill(tab.label, selected = tab == activeCategory) {
+                    visibleCategories.forEach { tab ->
+                        CategoryPill(
+                            label = tab.label,
+                            selected = tab == activeCategory,
+                            accent = if (studioMode == StudioMode.Ai) Color(0xFF8C7BFF) else Color(0xFF3E91FF),
+                            modifier = Modifier.weight(1f),
+                        ) {
                             performSliderTick(view, false)
                             activeCategory = tab
                         }
@@ -597,16 +647,53 @@ private fun SaveCopyDropdown(
 }
 
 @Composable
+private fun ModeSegmentPill(
+    iconRes: Int,
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(OneUiShapes.Capsule)
+            .background(if (selected) accent.copy(alpha = 0.32f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        OneUiIcon(
+            resId = iconRes,
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+            tint = if (selected) Color.White else Color(0xFFA8A8B0),
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) Color.White else Color(0xFFA8A8B0),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun CategoryPill(
     label: String,
     selected: Boolean,
+    accent: Color = Color(0xFF3E91FF),
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .height(32.dp)
             .clip(OneUiShapes.Capsule)
-            .background(if (selected) Color(0xFF3E91FF).copy(alpha = 0.28f) else Color(0x16FFFFFF))
+            .background(if (selected) accent.copy(alpha = 0.28f) else Color(0x16FFFFFF))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
@@ -615,7 +702,7 @@ private fun CategoryPill(
             text = label,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) Color(0xFF8CC0FF) else Color(0xFFC8C8CE),
+            color = if (selected) Color.White else Color(0xFFC8C8CE),
             maxLines = 1,
         )
     }

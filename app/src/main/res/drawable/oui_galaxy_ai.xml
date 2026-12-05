@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Samsung One UI 9 Galaxy AI 4-point dual sparkle glyph -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.5,2.5 C11.1,6.9 12.6,8.4 17,9 C12.6,9.6 11.1,11.1 10.5,15.5 C9.9,11.1 8.4,9.6 4,9 C8.4,8.4 9.9,6.9 10.5,2.5 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,13.5 C18.35,15.8 19.2,16.65 21.5,17 C19.2,17.35 18.35,18.2 18,20.5 C17.65,18.2 16.8,17.35 14.5,17 C16.8,16.65 17.65,15.8 18,13.5 Z" />
+</vector>

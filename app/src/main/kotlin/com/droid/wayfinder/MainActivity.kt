@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
             this,
             !isPickerActivityIntent(intent) && hasAccess() && com.droid.wayfinder.data.Settings(applicationContext).handoffEnabled,
         )
+        if (hasAccess()) {
+            com.droid.wayfinder.data.ThumbnailIndexJobService.scheduleOvernight(applicationContext)
+        }
         // Video frame decoding for thumbnails and Quick Look.
         runCatching {
             coil3.SingletonImageLoader.setSafe { ctx ->

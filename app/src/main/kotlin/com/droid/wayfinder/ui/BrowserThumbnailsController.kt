@@ -52,6 +52,8 @@ internal class BrowserThumbnailsController(private val vm: BrowserViewModel) {
         return withContext(Dispatchers.IO) {
             if (FsPath.isLocalFile(e.path)) {
                 val local = File(e.path).takeIf { vm.isSafeLocalRegularFile(e) } ?: return@withContext null
+                // Instant O(1) hit if pre-indexed overnight while charging & idle
+                com.droid.wayfinder.data.MediaThumbnailCache.findCached(vm.app, local, e.modified)?.let { return@withContext it }
                 if (com.droid.wayfinder.data.PhotoFormatEngine.isRawPhoto(e.name)) {
                     return@withContext thumbSlots.withPermit {
                         com.droid.wayfinder.data.PhotoFormatEngine.getOrCreateLowResThumbnail(

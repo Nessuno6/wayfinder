@@ -33,7 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,6 +49,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -265,7 +268,40 @@ internal fun EntryRow(vm: BrowserViewModel, s: AppState, tab: TabState, e: FileE
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(e.icon(), null, Modifier.size(22.dp).onGloballyPositioned { tracker.onIcon(it.boundsInRoot()) }, tint = e.tint())
+        val canThumb = vm.canThumbnail(e)
+        if (canThumb) {
+            var thumbFile by remember(e.path, e.modified, e.size) { mutableStateOf<java.io.File?>(null) }
+            LaunchedEffect(e.path, e.modified, e.size) {
+                thumbFile = vm.thumbnailSource(e)
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .onGloballyPositioned { tracker.onIcon(it.boundsInRoot()) }
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(cs.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(e.icon(), null, Modifier.size(18.dp), tint = e.tint())
+                if (thumbFile != null) {
+                    val ctx = LocalContext.current
+                    val req = remember(thumbFile) {
+                        coil3.request.ImageRequest.Builder(ctx)
+                            .data(thumbFile)
+                            .size(96, 96)
+                            .build()
+                    }
+                    coil3.compose.AsyncImage(
+                        model = req,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        } else {
+            Icon(e.icon(), null, Modifier.size(22.dp).onGloballyPositioned { tracker.onIcon(it.boundsInRoot()) }, tint = e.tint())
+        }
         val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
         val visibleCols = if (details) visibleColumnsForWidth(s, width, fontScale) else emptyList()
         val tagsColVisible = details && SortKey.Tags in visibleCols

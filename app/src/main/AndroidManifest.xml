@@ -331,6 +331,12 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- Overnight idle + charging background thumbnail indexer for photos & RAW files. -->
+        <service
+            android:name=".data.ThumbnailIndexJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
     </application>
 
 </manifest>

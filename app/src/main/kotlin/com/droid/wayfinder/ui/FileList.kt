@@ -184,6 +184,7 @@ private fun FolderView(vm: BrowserViewModel, s: AppState, tab: TabState, active:
                 }
             }
             when {
+                tab.path == FsPath.HOME_ROOT && tab.searchResults == null -> HomeView(vm, s, tab, visible, active)
                 tab.viewMode == ViewMode.Columns && tab.searchResults == null && tab.error == null -> MillerColumns(vm, s, tab, visible, active)
                 tab.error != null && visible.isEmpty() -> ErrorView(vm, tab)
                 tab.loading && (tab.entries.isEmpty() || (tab.path == FsPath.RECENTS_ROOT && visible.isEmpty())) && tab.searchResults == null ->

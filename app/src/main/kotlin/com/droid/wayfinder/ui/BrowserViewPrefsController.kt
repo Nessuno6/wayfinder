@@ -223,19 +223,50 @@ internal class BrowserViewPrefsController(private val vm: BrowserViewModel) {
         setSidebarModuleVisible(module, visible = false, withUndoToast = true)
 
     /**
-     * Shows the one-time "Make Wayfinder your default file handler?" onboarding dialog on first install
+     * Returns true if Wayfinder is already the system default handler for Downloads / folder browsing
+     * (or holds a system Files role if the OS exposes one).
+     */
+    fun isDefaultFileHandler(): Boolean {
+        val ctx = vm.app
+        val pkg = ctx.packageName
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val rm = ctx.getSystemService(android.app.role.RoleManager::class.java)
+            if (rm != null && runCatching { rm.isRoleAvailable("android.app.role.FILES") && rm.isRoleHeld("android.app.role.FILES") }.getOrDefault(false)) {
+                return true
+            }
+        }
+        val downloadsResolve = runCatching {
+            ctx.packageManager.resolveActivity(
+                android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+            )
+        }.getOrNull()
+        return downloadsResolve?.activityInfo?.packageName == pkg
+    }
+
+    /**
+     * Shows the "Make Wayfinder your default file handler?" prompt on startup whenever Wayfinder is
+     * not yet the default file manager and the user hasn't opted out with "Don't ask again"
      * (skipped in secondary windows and file-picker mode).
      */
     fun maybeShowDefaultHandlerPrompt() {
-        if (!vm.secondaryWindow && vm.picker == null && !vm.settings.shownDefaultHandlerPrompt && vm._state.value.dialog == null) {
-            vm.settings.shownDefaultHandlerPrompt = true
+        if (!vm.secondaryWindow &&
+            vm.picker == null &&
+            !vm.settings.shownDefaultHandlerPrompt &&
+            !isDefaultFileHandler() &&
+            vm._state.value.dialog == null
+        ) {
             showDialog(Dialog.DefaultHandler)
         }
     }
 
     fun showDefaultHandlerDialog() {
-        vm.settings.shownDefaultHandlerPrompt = true
         showDialog(Dialog.DefaultHandler)
+    }
+
+    fun dismissDefaultHandlerDialog(dontAskAgain: Boolean) {
+        if (dontAskAgain) vm.settings.shownDefaultHandlerPrompt = true
+        dismissDialog()
     }
 
     /** Ctrl+= / Ctrl+- in 10% steps; [steps] = 0 resets to 100%. Range 70%–160%. */

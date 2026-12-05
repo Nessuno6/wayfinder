@@ -284,35 +284,71 @@ fun Sidebar(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
     ) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), listState, verticalArrangement = Arrangement.spacedBy(1.dp)) {
         var n = 0
-        item { SectionTitle(stringResource(R.string.quick_access_section)) }; n++
+        item { Box(Modifier.height(6.dp)) }; n++
         item {
-            val recentsFocus = remember { FocusRequester() }
-            androidx.compose.runtime.DisposableEffect(recentsFocus) {
-                focusCoord.activeSidebarRequester = recentsFocus
+            val homeFocus = remember { FocusRequester() }
+            androidx.compose.runtime.DisposableEffect(homeFocus) {
+                focusCoord.activeSidebarRequester = homeFocus
                 onDispose {
-                    if (focusCoord.activeSidebarRequester === recentsFocus) {
+                    if (focusCoord.activeSidebarRequester === homeFocus) {
                         focusCoord.activeSidebarRequester = null
                     }
                 }
             }
             SidebarItem(
-                stringResource(R.string.nav_recents), Icons.Outlined.History, 0, activePath == FsPath.RECENTS_ROOT, null,
-                focusRequester = recentsFocus,
+                label = stringResource(R.string.nav_home),
+                icon = Icons.Outlined.Folder,
+                depth = 0,
+                selected = activePath == FsPath.HOME_ROOT,
+                dropPath = null,
+                iconComposable = {
+                    OneUiIcon(
+                        resId = OneUiIcons.Home,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (activePath == FsPath.HOME_ROOT) cs.primary else Color(0xFF3E91FF),
+                    )
+                },
+                focusRequester = homeFocus,
                 onFocusChanged = { focusCoord.firstSidebarItemFocused = it },
-                onClick = { vm.navigate(FsPath.RECENTS_ROOT) }, onMiddle = { vm.newTab(FsPath.RECENTS_ROOT, activate = false) },
-                onSecondary = { menu.show(it, sidebarMenu(vm, s, FsPath.RECENTS_ROOT, false)) },
+                onClick = { vm.navigate(FsPath.HOME_ROOT) },
+                onMiddle = { vm.newTab(FsPath.HOME_ROOT, activate = false) },
+                onSecondary = { menu.show(it, sidebarMenu(vm, s, FsPath.HOME_ROOT, false)) },
             )
         }; n++
         item {
+            val galleryPath = remember(s.primaryRootPath) {
+                val root = s.primaryRootPath
+                if (root != null) {
+                    val pictures = java.io.File(root, android.os.Environment.DIRECTORY_PICTURES)
+                    val dcim = java.io.File(root, android.os.Environment.DIRECTORY_DCIM)
+                    when {
+                        pictures.isDirectory -> pictures.path
+                        dcim.isDirectory -> dcim.path
+                        else -> FsPath.RECENTS_ROOT
+                    }
+                } else FsPath.RECENTS_ROOT
+            }
             SidebarItem(
-                stringResource(R.string.nav_starred), Icons.Outlined.StarOutline, 0, activePath == FsPath.STARRED_ROOT, FsPath.STARRED_ROOT,
-                tint = if (s.marks.starred.isNotEmpty()) StarColor else null,
-                onClick = { vm.navigate(FsPath.STARRED_ROOT) }, onMiddle = { vm.newTab(FsPath.STARRED_ROOT, activate = false) },
-                onSecondary = { menu.show(it, sidebarMenu(vm, s, FsPath.STARRED_ROOT, false)) },
+                label = stringResource(R.string.nav_gallery),
+                icon = Icons.Outlined.Folder,
+                depth = 0,
+                selected = activePath == galleryPath && galleryPath != FsPath.HOME_ROOT,
+                dropPath = galleryPath.takeIf { !FsPath.isVirtual(it) },
+                iconComposable = {
+                    OneUiIcon(
+                        resId = OneUiIcons.Gallery,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = Color(0xFF2B8CFF),
+                    )
+                },
+                onClick = { vm.navigate(galleryPath) },
+                onMiddle = { vm.newTab(galleryPath, activate = false) },
+                onSecondary = { menu.show(it, sidebarMenu(vm, s, galleryPath, false)) },
             )
         }; n++
         item { Divider() }; n++
-        item { SectionTitle(stringResource(R.string.pinned_section)) }; n++
         if (s.pins.isEmpty()) {
             item {
                 Text("Right-click a file or folder and choose “Pin to sidebar”", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -330,7 +366,29 @@ fun Sidebar(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
                 label = s.titleOf(p), icon = pinIcon(p, isKnownFile = isLocalFile), depth = 0,
                 selected = p == activePath || (isLocalFile && p in s.active.selection),
                 dropPath = p.takeIf { !isLocalFile },
-                trailing = { HeaderAction(Icons.Filled.PushPin, stringResource(R.string.action_unpin_item, s.titleOf(p))) { vm.unpin(p) } },
+                iconComposable = {
+                    if (isLocalFile) {
+                        OneUiIcon(oneUiPinIconRes(p, isKnownFile = true), null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                    } else {
+                        OneUiFolderBadge(path = p, size = 22.dp)
+                    }
+                },
+                trailing = {
+                    ActionTooltip(stringResource(R.string.action_unpin_item, s.titleOf(p))) {
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).mouseGestures(
+                                key = "unpin_$p",
+                                role = Role.Button,
+                                contentDescription = stringResource(R.string.action_unpin_item, s.titleOf(p)),
+                                onClickLabel = stringResource(R.string.action_unpin_item, s.titleOf(p)),
+                                onClick = { _, _, _ -> vm.unpin(p) },
+                            ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OneUiIcon(OneUiIcons.Pin, null, Modifier.size(14.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.65f))
+                        }
+                    }
+                },
                 onClick = { vm.openPinned(p) }, onMiddle = { vm.openPinned(p, newTab = true) },
                 onSecondary = { menu.show(it, sidebarMenu(vm, s, p, true)) },
             )
@@ -523,6 +581,7 @@ fun Sidebar(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
         item {
             SidebarItem(
                 stringResource(R.string.nav_trash), Icons.Outlined.Delete, 0, activePath == FsPath.TRASH_ROOT, FsPath.TRASH_ROOT,
+                iconComposable = { OneUiIcon(OneUiIcons.Trash, null, Modifier.size(20.dp), tint = if (activePath == FsPath.TRASH_ROOT) cs.primary else cs.onSurfaceVariant) },
                 onClick = { vm.navigate(FsPath.TRASH_ROOT) },
                 onSecondary = { menu.show(it, sidebarMenu(vm, s, FsPath.TRASH_ROOT, false)) },
             )
@@ -554,6 +613,7 @@ fun Sidebar(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
                 depth = 0,
                 selected = false,
                 dropPath = null,
+                iconComposable = { OneUiIcon(OneUiIcons.Settings, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant) },
                 onClick = { vm.showSettings(com.droid.wayfinder.data.SettingsSection.Integrations) },
             )
         }
@@ -613,6 +673,11 @@ private fun TreeItem(vm: BrowserViewModel, s: AppState, r: TreeRowData, activePa
             driveAcc != null -> ({ GoogleDriveIcon(Modifier.size(20.dp)) })
             oneDriveAcc != null -> ({ OneDriveIcon(Modifier.size(20.dp)) })
             dropboxAcc != null -> ({ DropboxIcon(Modifier.size(20.dp)) })
+            phone != null -> ({ OneUiIcon(OneUiIcons.Mobile, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
+            r.depth == 0 && s.roots.any { it.path == r.path && it.removable } -> ({ OneUiIcon(OneUiIcons.SdCard, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
+            r.depth == 0 && s.roots.any { it.path == r.path } -> ({ OneUiIcon(OneUiIcons.Laptop, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
+            r.depth == 0 && (r.path == FsPath.SMB_ROOT || FsPath.isSmb(r.path)) -> ({ OneUiIcon(OneUiIcons.Network, null, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
+            r.depth > 0 -> ({ OneUiFolderBadge(path = r.path, size = 18.dp) })
             else -> null
         },
         expandable = r.expandable, expanded = r.expanded, loading = r.loading, onToggle = { vm.toggleTree(r.path) },

@@ -87,6 +87,7 @@ internal class BrowserDirectoryIndexController(private val vm: BrowserViewModel)
         val knownRoots = allKnownRootPaths(s)
         val pickerMode = s.picker?.mode
         return buildList {
+            add(IndexedDirectory(FsPath.HOME_ROOT, "Home", depth = 0, source = DirectorySource.VIRTUAL))
             add(IndexedDirectory(FsPath.RECENTS_ROOT, "Recents", depth = 0, source = DirectorySource.VIRTUAL))
             add(IndexedDirectory(FsPath.STARRED_ROOT, "Starred", depth = 0, source = DirectorySource.VIRTUAL))
             add(IndexedDirectory(FsPath.TRASH_ROOT, "Trash", depth = 0, source = DirectorySource.VIRTUAL))

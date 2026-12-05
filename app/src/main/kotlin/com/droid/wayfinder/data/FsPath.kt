@@ -23,6 +23,7 @@ data class SmbPath(
  * SMB path shape `scheme://authority/seg/...`; see [isRemote].
  */
 object FsPath {
+    const val HOME_ROOT = "home://"
     const val SMB_ROOT = "smb://"
     const val TRASH_ROOT = "trash://"
     const val RECENTS_ROOT = "recents://"
@@ -42,7 +43,7 @@ object FsPath {
     fun isLocal(p: String) = p.startsWith("/")
     fun isVirtual(p: String) = p == SMB_ROOT || p == TRASH_ROOT || isCollection(p) || p == PHONE_ROOT
     /** Virtual listings gathered from many folders (Recents, Starred, color tags). */
-    fun isCollection(p: String) = p == RECENTS_ROOT || p == STARRED_ROOT || p.startsWith(TAG_PREFIX)
+    fun isCollection(p: String) = p == HOME_ROOT || p == RECENTS_ROOT || p == STARRED_ROOT || p.startsWith(TAG_PREFIX)
     fun tagPath(tag: ColorTag) = TAG_PREFIX + tag.name
     fun tagOf(p: String): ColorTag? = if (p.startsWith(TAG_PREFIX)) ColorTag.fromName(p.removePrefix(TAG_PREFIX)) else null
 
@@ -100,6 +101,7 @@ object FsPath {
     }
 
     fun name(p: String): String = when {
+        p == HOME_ROOT -> "Home"
         p == SMB_ROOT -> "Network"
         p == TRASH_ROOT -> "Trash"
         p == RECENTS_ROOT -> "Recents"

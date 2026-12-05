@@ -564,7 +564,7 @@ fun TitleBar(
                             .keyboardFocusableItem(
                                 shape = CircleShape,
                                 focusRequester = addTabRequester,
-                                onActivate = { _, _ -> vm.newTab() },
+                                onActivate = { _, _ -> vm.newTab(FsPath.HOME_ROOT) },
                             )
                             .clip(CircleShape)
                             .hoverable(addHover)
@@ -573,7 +573,7 @@ fun TitleBar(
                                 role = Role.Button,
                                 contentDescription = newTabDesc,
                                 onClickLabel = newTabDesc,
-                                onClick = { _, _, _ -> vm.newTab() },
+                                onClick = { _, _, _ -> vm.newTab(FsPath.HOME_ROOT) },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -582,7 +582,7 @@ fun TitleBar(
                                 .background(if (addHovered) cs.onSurface.copy(alpha = 0.12f) else Color.Transparent),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                            OneUiIcon(OneUiIcons.Add, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                         }
                     }
                 }
@@ -644,19 +644,19 @@ private fun TabPathIcon(path: String, s: AppState, selected: Boolean) {
         OneDriveIcon(Modifier.size(18.dp))
     } else if (FsPath.isDropbox(path)) {
         DropboxIcon(Modifier.size(18.dp))
+    } else if (FsPath.tagOf(path) != null) {
+        Icon(Icons.AutoMirrored.Outlined.Label, null, Modifier.size(18.dp), tint = Color(FsPath.tagOf(path)!!.argb))
     } else {
-        val icon = when {
-            com.droid.wayfinder.data.SystemDocumentsBridge.isPhonePath(path) ->
-                if (s.phoneConnected || FsPath.isDoc(path)) Icons.Outlined.Smartphone else pinIcon(path)
-            path == FsPath.SMB_ROOT || FsPath.isRemote(path) -> Icons.Outlined.Dns
-            path == FsPath.TRASH_ROOT -> Icons.Outlined.Delete
-            path == FsPath.RECENTS_ROOT -> Icons.Outlined.History
-            path == FsPath.STARRED_ROOT -> Icons.Outlined.StarOutline
-            FsPath.tagOf(path) != null -> Icons.AutoMirrored.Outlined.Label
-            FsPath.isZip(path) -> Icons.Outlined.FolderZip
-            else -> pinIcon(path)
+        val iconRes = when {
+            path == FsPath.HOME_ROOT -> OneUiIcons.Home
+            com.droid.wayfinder.data.SystemDocumentsBridge.isPhonePath(path) -> OneUiIcons.Mobile
+            path == FsPath.SMB_ROOT || FsPath.isRemote(path) -> OneUiIcons.Network
+            path == FsPath.TRASH_ROOT -> OneUiIcons.Trash
+            path == FsPath.RECENTS_ROOT -> OneUiIcons.Recent
+            path == FsPath.STARRED_ROOT -> OneUiIcons.Star
+            else -> oneUiPinIconRes(path)
         }
-        Icon(icon, null, Modifier.size(18.dp), tint = if (selected) cs.primary else cs.onSurfaceVariant)
+        OneUiIcon(iconRes, null, Modifier.size(18.dp), tint = if (selected) cs.primary else cs.onSurfaceVariant)
     }
 }
 

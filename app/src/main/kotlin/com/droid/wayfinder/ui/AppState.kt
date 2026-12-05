@@ -197,6 +197,8 @@ data class AppState(
     val recentFolders: List<String> = emptyList(),
     /** Stars and color tags (shared by all windows). */
     val marks: Marks = Marks(),
+    /** Resolved Starred/Favourite entries displayed in the Home screen Favourites tab. */
+    val homeFavourites: List<FileEntry> = emptyList(),
     /** Interface zoom factor (0.7–1.6). */
     val zoom: Float = 1f,
     val theme: ThemeMode = ThemeMode.System,

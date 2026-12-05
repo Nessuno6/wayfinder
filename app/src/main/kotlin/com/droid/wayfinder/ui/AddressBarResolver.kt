@@ -65,6 +65,7 @@ internal fun resolveAddress(
                 sanitizeLocalResolvedAddress("$primaryRoot/${subSegs.joinToString("/")}")
             } else null
         }
+        t.equals("home", true) || t == FsPath.HOME_ROOT -> return FsPath.HOME_ROOT
         t.equals("trash", true) -> return FsPath.TRASH_ROOT
         t.equals("network", true) -> return FsPath.SMB_ROOT
         t.equals("recents", true) || t == FsPath.RECENTS_ROOT -> return FsPath.RECENTS_ROOT

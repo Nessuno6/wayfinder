@@ -390,9 +390,9 @@ internal fun OverflowMenu(
         ActionTooltip(moreTooltip) {
             IconButton(
                 { open = true },
-                Modifier.size(48.dp).focusRequester(moreRequester).focusRing(CircleShape),
+                Modifier.size(38.dp).focusRequester(moreRequester).focusRing(CircleShape),
                 colors = IconButtonDefaults.iconButtonColors(contentColor = cs.onSurfaceVariant),
-            ) { Icon(Icons.Outlined.MoreVert, moreDesc) }
+            ) { OneUiIcon(OneUiIcons.MoreHoriz, moreDesc, Modifier.size(19.dp)) }
         }
         DropdownMenu(open, { open = false }) {
             if (showCompactNavItems) {

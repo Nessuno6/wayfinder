@@ -114,7 +114,7 @@ internal fun SearchField(
             .padding(start = 12.dp, end = if (tab.query.isNotEmpty()) 0.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+        OneUiIcon(OneUiIcons.Search, null, Modifier.size(19.dp), tint = cs.onSurfaceVariant)
         Box(
             Modifier.weight(1f).heightIn(min = 48.dp).padding(start = 8.dp, end = if (tab.query.isNotEmpty()) 0.dp else 4.dp),
             contentAlignment = Alignment.CenterStart,
@@ -152,9 +152,10 @@ internal fun SearchField(
                 decorationBox = { innerTextField ->
                     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                         if (tab.query.isEmpty()) {
+                            val folderTitle = s.titleOf(tab.path)
                             Text(
-                                stringResource(R.string.search_files_placeholder),
-                                style = MaterialTheme.typography.bodyLarge,
+                                if (folderTitle.isNotBlank()) "Search $folderTitle" else stringResource(R.string.search_files_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = cs.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

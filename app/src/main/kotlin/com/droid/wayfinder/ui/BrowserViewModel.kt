@@ -289,6 +289,7 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     fun hideSidebarModuleWithUndo(module: SidebarModule) = viewPrefsCtl.hideSidebarModuleWithUndo(module)
     fun maybeShowDefaultHandlerPrompt() = viewPrefsCtl.maybeShowDefaultHandlerPrompt()
     fun showDefaultHandlerDialog() = viewPrefsCtl.showDefaultHandlerDialog()
+    fun dismissDefaultHandlerDialog(dontAskAgain: Boolean) = viewPrefsCtl.dismissDefaultHandlerDialog(dontAskAgain)
     fun zoomBy(steps: Int) = viewPrefsCtl.zoomBy(steps)
     fun setZoom(zoomFactor: Float) = viewPrefsCtl.setZoom(zoomFactor)
     fun setThemeMode(mode: ThemeMode) = viewPrefsCtl.setThemeMode(mode)

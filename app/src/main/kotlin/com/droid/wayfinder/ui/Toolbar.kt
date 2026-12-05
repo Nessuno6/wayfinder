@@ -210,55 +210,43 @@ fun Toolbar(
                             ActionTooltip(stringResource(R.string.nav_open_sidebar)) {
                                 IconButton(
                                     { vm.toggleCompactSidebar() },
-                                    Modifier.size(48.dp).focusRing(CircleShape),
+                                    Modifier.size(44.dp).focusRing(CircleShape),
                                     colors = iconBtnColors,
                                 ) {
-                                    Icon(Icons.Outlined.Menu, stringResource(R.string.nav_open_sidebar))
+                                    OneUiIcon(OneUiIcons.Menu, stringResource(R.string.nav_open_sidebar), Modifier.size(20.dp))
                                 }
                             }
                         }
                         NavButton(
-                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            iconRes = OneUiIcons.Back,
                             tooltip = stringResource(R.string.tooltip_back),
                             contentDesc = stringResource(R.string.action_back),
                             enabled = tab.canGoBack,
                         ) { vm.back() }
                         if (!isNarrowCompact) {
                             NavButton(
-                                icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                                iconRes = OneUiIcons.Forward,
                                 tooltip = stringResource(R.string.tooltip_forward),
                                 contentDesc = stringResource(R.string.palette_forward),
                                 enabled = tab.canGoForward,
                             ) { vm.forward() }
                         }
                         NavButton(
-                            icon = Icons.Outlined.ArrowUpward,
+                            iconRes = OneUiIcons.Up,
                             tooltip = stringResource(R.string.tooltip_up),
                             contentDesc = stringResource(R.string.action_up),
                             enabled = FsPath.parent(tab.path) != null,
                         ) { vm.up() }
-                        PathBar(vm, s, Modifier.weight(1f))
                         if (!isNarrowCompact) {
                             val refreshTooltip = stringResource(if (s.dualPane) R.string.tooltip_refresh_ctrl_r else R.string.tooltip_refresh_f5)
                             val refreshDesc = stringResource(R.string.action_refresh)
                             ActionTooltip(refreshTooltip) {
-                                IconButton({ vm.refresh() }, Modifier.size(48.dp).focusRing(CircleShape), colors = iconBtnColors) {
-                                    Icon(Icons.Outlined.Refresh, refreshDesc)
+                                IconButton({ vm.refresh() }, Modifier.size(40.dp).focusRing(CircleShape), colors = iconBtnColors) {
+                                    OneUiIcon(OneUiIcons.Refresh, refreshDesc, Modifier.size(19.dp))
                                 }
                             }
                         }
-                        if (wide > 1120.dp) {
-                            ActionTooltip(stringResource(R.string.tooltip_undo)) {
-                                IconButton({ vm.undo() }, Modifier.size(48.dp).focusRing(CircleShape), enabled = s.canUndo, colors = iconBtnColors) {
-                                    Icon(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.action_undo))
-                                }
-                            }
-                            ActionTooltip(stringResource(R.string.tooltip_redo)) {
-                                IconButton({ vm.redo() }, Modifier.size(48.dp).focusRing(CircleShape), enabled = s.canRedo, colors = iconBtnColors) {
-                                    Icon(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.action_redo))
-                                }
-                            }
-                        }
+                        PathBar(vm, s, Modifier.weight(1f))
                         if (isCompact) {
                             ActionTooltip(stringResource(R.string.search_placeholder)) {
                                 IconButton(
@@ -266,39 +254,44 @@ fun Toolbar(
                                         compactSearchOpen = true
                                         vm.requestSearchFocus()
                                     },
-                                    Modifier.size(48.dp).focusRing(CircleShape),
+                                    Modifier.size(44.dp).focusRing(CircleShape),
                                     colors = iconBtnColors,
                                 ) {
-                                    Icon(Icons.Outlined.Search, stringResource(R.string.search_placeholder))
+                                    OneUiIcon(OneUiIcons.Search, stringResource(R.string.search_placeholder), Modifier.size(20.dp))
                                 }
                             }
+                            OverflowMenu(
+                                vm = vm,
+                                s = s,
+                                showViewItems = true,
+                                showSortItems = true,
+                                hasDesktopCaption = hasDesktopCaption,
+                                isCompactViewport = true,
+                                showCompactNavItems = isNarrowCompact,
+                                hasSubFilterRow = hasSubFilterRow,
+                            )
                         } else {
                             SearchField(
                                 vm = vm,
                                 s = s,
-                                modifier = Modifier.width(if (wide > 1160.dp) 260.dp else if (wide > 1000.dp) 200.dp else 176.dp),
+                                modifier = Modifier.width(if (wide > 1160.dp) 280.dp else if (wide > 960.dp) 220.dp else 184.dp),
                                 focusRequested = searchFocusPending,
                                 onFocusChange = { searchFieldFocused = it },
                                 onFocusRequestConsumed = { searchFocusPending = false },
                                 onEscapeCollapse = { searchFocusPending = false },
                             )
                         }
-                        if (wide > 960.dp) {
-                            if (selectionActions.showToolbarActions) SelectionActions(vm, selectionActions)
-                            else ViewToggle(vm, tab.viewMode, s.dualPane)
-                        }
-                        if (wide > 760.dp) SortButton(vm, s)
-                        OverflowMenu(
-                            vm = vm,
-                            s = s,
-                            showViewItems = wide <= 960.dp || selectionActions.showToolbarActions,
-                            showSortItems = wide <= 760.dp,
-                            hasDesktopCaption = hasDesktopCaption,
-                            isCompactViewport = isCompact,
-                            showCompactNavItems = isNarrowCompact,
-                            hasSubFilterRow = hasSubFilterRow,
-                        )
                     }
+                }
+                if (!isCompact) {
+                    ExplorerCommandBar(
+                        vm = vm,
+                        s = s,
+                        selectionActions = selectionActions,
+                        wide = wide,
+                        hasDesktopCaption = hasDesktopCaption,
+                        hasSubFilterRow = hasSubFilterRow,
+                    )
                 }
             }
             if (tab.query.isNotBlank()) SearchFilterRow(vm, tab)
@@ -311,9 +304,19 @@ fun Toolbar(
 }
 
 @Composable
-private fun NavButton(icon: ImageVector, tooltip: String, contentDesc: String, enabled: Boolean, onClick: () -> Unit) {
+private fun NavButton(iconRes: Int, tooltip: String, contentDesc: String, enabled: Boolean, onClick: () -> Unit) {
     ActionTooltip(tooltip) {
-        FilledTonalIconButton(onClick, Modifier.size(48.dp).focusRing(CircleShape), enabled = enabled) { Icon(icon, contentDesc, Modifier.size(20.dp)) }
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.size(40.dp).focusRing(CircleShape),
+            enabled = enabled,
+            colors = IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.34f),
+            ),
+        ) {
+            OneUiIcon(iconRes, contentDesc, Modifier.size(19.dp))
+        }
     }
 }
 

@@ -44,8 +44,9 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
         val path = vm._state.value.tabById(id)?.path ?: return
         loadJobs[id]?.cancel()
         stale.remove(id)
-        if (path == FsPath.RECENTS_ROOT) {
-            loadRecents(id, keepSelection, select)
+        if (path == FsPath.RECENTS_ROOT || path == FsPath.HOME_ROOT) {
+            if (path == FsPath.HOME_ROOT) loadHomeFavourites()
+            loadRecents(id, expectedPath = path, keepSelection = keepSelection, select = select)
             return
         }
         vm.updateTab(id) { it.copy(loading = true, error = null) }
@@ -115,9 +116,9 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
             entries = list,
             loading = stillLoading,
             error = null,
-            recentsNowMs = if (expectedPath == FsPath.RECENTS_ROOT) nowMs else t.recentsNowMs,
+            recentsNowMs = if (expectedPath == FsPath.RECENTS_ROOT || expectedPath == FsPath.HOME_ROOT) nowMs else t.recentsNowMs,
         )
-        val validPaths = if (expectedPath == FsPath.RECENTS_ROOT) {
+        val validPaths = if (expectedPath == FsPath.RECENTS_ROOT || expectedPath == FsPath.HOME_ROOT) {
             base.visible(vm.hidden, nowMs).mapTo(HashSet()) { it.path }
         } else {
             val paths = list.mapTo(HashSet()) { it.path }
@@ -168,13 +169,22 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
      *  2. Cold/expired cache queries MediaStore first and prunes deleted items right away.
      *  3. Runs a pruned single-syscall NIO scan on IO to merge any unindexed POSIX / Linux VM files.
      */
-    private fun loadRecents(id: Long, keepSelection: Boolean = false, select: String? = null) {
+    private fun loadHomeFavourites() {
+        vm.viewModelScope.launch {
+            val favs = withContext(Dispatchers.IO) {
+                statAll(vm._state.value.marks.starred)
+            }
+            vm._state.update { it.copy(homeFavourites = favs) }
+        }
+    }
+
+    private fun loadRecents(id: Long, expectedPath: String = FsPath.RECENTS_ROOT, keepSelection: Boolean = false, select: String? = null) {
         val initialNow = System.currentTimeMillis()
         val cached = freshCachedRecents(initialNow)
         val gen = recentsGeneration.get()
         vm.updateTab(id) { cur ->
             if (cached != null && cur.entries.isEmpty()) {
-                applyLoadedEntries(cur, FsPath.RECENTS_ROOT, cached, stillLoading = true, keepSelection = keepSelection, select = select, nowMs = initialNow)
+                applyLoadedEntries(cur, expectedPath, cached, stillLoading = true, keepSelection = keepSelection, select = select, nowMs = initialNow)
             } else if (keepSelection) {
                 cur.copy(loading = true, error = null, recentsNowMs = initialNow)
             } else {
@@ -206,7 +216,7 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
                 if (cached == null && (tier2Entries.isNotEmpty() || prevEntries.isNotEmpty())) {
                     val midNow = System.currentTimeMillis()
                     vm.updateTab(id) { cur ->
-                        applyLoadedEntries(cur, FsPath.RECENTS_ROOT, tier2Entries, stillLoading = true, keepSelection = true, select = select, nowMs = midNow)
+                        applyLoadedEntries(cur, expectedPath, tier2Entries, stillLoading = true, keepSelection = true, select = select, nowMs = midNow)
                     }
                 }
 
@@ -236,7 +246,7 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
                 vm.updateTab(id) { cur ->
                     applyLoadedEntries(
                         cur,
-                        FsPath.RECENTS_ROOT,
+                        expectedPath,
                         merged,
                         stillLoading = false,
                         keepSelection = true,
@@ -247,14 +257,14 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                vm.updateTab(id) { if (it.path == FsPath.RECENTS_ROOT) it.copy(loading = false, error = TabError(e.message ?: "Couldn't open Recents")) else it }
+                vm.updateTab(id) { if (it.path == expectedPath) it.copy(loading = false, error = TabError(e.message ?: "Couldn't open Recents")) else it }
             }
         }
     }
 
-    /** Lists real folders, archives and the virtual collections (Recents, Starred, Phone, color tags). */
+    /** Lists real folders, archives and the virtual collections (Home, Recents, Starred, Phone, color tags). */
     suspend fun listAny(path: String, fresh: Boolean = false): List<FileEntry> = when {
-        path == FsPath.RECENTS_ROOT -> recents(fresh)
+        path == FsPath.HOME_ROOT || path == FsPath.RECENTS_ROOT -> recents(fresh)
         path == FsPath.STARRED_ROOT -> statAll(vm._state.value.marks.starred)
         FsPath.isPhone(path) -> vm.phoneFs.list(path)
         FsPath.tagOf(path) != null -> statAll(vm._state.value.marks.pathsWith(FsPath.tagOf(path)!!))
@@ -403,7 +413,7 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
             if (!vm.discovery.isStarted) vm.discovery.start()
             vm.discovery.scan(force = true)
         }
-        if (t.path == FsPath.RECENTS_ROOT) invalidateRecentsCache()
+        if (t.path == FsPath.RECENTS_ROOT || t.path == FsPath.HOME_ROOT) invalidateRecentsCache()
         if (vm._state.value.sidebarVisibility.phone) vm.refreshPhoneStatus()
         vm.refreshDirectoryIndex()
         load(t.id, keepSelection = true)

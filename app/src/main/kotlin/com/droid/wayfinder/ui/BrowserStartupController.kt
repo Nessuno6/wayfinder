@@ -96,10 +96,10 @@ internal class BrowserStartupController(private val vm: BrowserViewModel) {
         val startPaths = when {
             claimedTransfer != null -> listOf(claimedTransfer.path)
             picker != null -> listOf(start ?: File(primary, Environment.DIRECTORY_DOWNLOADS).path.takeIf { File(it).isDirectory } ?: primary)
-            vm.secondaryWindow -> if (start != null) listOf(start) else savedSecondaryTabs.ifEmpty { listOf(FsPath.RECENTS_ROOT) }
+            vm.secondaryWindow -> if (start != null) listOf(start) else savedSecondaryTabs.ifEmpty { listOf(FsPath.HOME_ROOT) }
             start != null && openStartInNewTab -> savedTabs + start
             start != null -> listOf(start)
-            else -> savedTabs.ifEmpty { listOf(FsPath.RECENTS_ROOT) }
+            else -> savedTabs.ifEmpty { listOf(FsPath.HOME_ROOT) }
         }
         if (!settings.isColumnVisible(settings.sortKey)) {
             settings.sortKey = SortKey.Name
@@ -195,7 +195,7 @@ internal class BrowserStartupController(private val vm: BrowserViewModel) {
                 vm._state.update { it.copy(marks = m) }
                 // Starred / tag views list marked items, so they follow changes (also from other windows).
                 if (changed) listOfNotNull(vm._state.value.mainTab, vm._state.value.secondary)
-                    .filter { it.path == FsPath.STARRED_ROOT || FsPath.tagOf(it.path) != null }
+                    .filter { it.path == FsPath.HOME_ROOT || it.path == FsPath.STARRED_ROOT || FsPath.tagOf(it.path) != null }
                     .forEach { vm.load(it.id, keepSelection = true) }
             }
         }

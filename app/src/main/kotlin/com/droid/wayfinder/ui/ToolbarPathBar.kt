@@ -418,17 +418,20 @@ internal fun PathBar(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
                                     OneDriveIcon(Modifier.size(18.dp))
                                 } else if (FsPath.isDropbox(path)) {
                                     DropboxIcon(Modifier.size(18.dp))
+                                } else if (FsPath.tagOf(path) != null) {
+                                    Icon(Icons.Filled.Circle, null, Modifier.size(16.dp), tint = Color(FsPath.tagOf(path)!!.argb))
                                 } else {
-                                    val ic = when {
-                                        path == FsPath.SMB_ROOT -> Icons.Outlined.Dns
-                                        path == FsPath.TRASH_ROOT -> Icons.Outlined.Delete
-                                        path == FsPath.RECENTS_ROOT -> Icons.Outlined.History
-                                        path == FsPath.STARRED_ROOT -> Icons.Outlined.StarOutline
-                                        com.droid.wayfinder.data.SystemDocumentsBridge.isPhonePath(path) -> Icons.Outlined.Smartphone
-                                        FsPath.tagOf(path) != null -> Icons.Filled.Circle
-                                        else -> rootIcon(s.roots.firstOrNull { it.path == path }?.removable == true)
+                                    val icRes = when {
+                                        path == FsPath.HOME_ROOT -> OneUiIcons.Home
+                                        path == FsPath.SMB_ROOT -> OneUiIcons.Network
+                                        path == FsPath.TRASH_ROOT -> OneUiIcons.Trash
+                                        path == FsPath.RECENTS_ROOT -> OneUiIcons.Recent
+                                        path == FsPath.STARRED_ROOT -> OneUiIcons.Star
+                                        com.droid.wayfinder.data.SystemDocumentsBridge.isPhonePath(path) -> OneUiIcons.Mobile
+                                        s.roots.firstOrNull { it.path == path }?.removable == true -> OneUiIcons.SdCard
+                                        else -> OneUiIcons.Laptop
                                     }
-                                    Icon(ic, null, Modifier.size(18.dp).padding(end = 0.dp), tint = FsPath.tagOf(path)?.let { Color(it.argb) } ?: cs.onSurfaceVariant)
+                                    OneUiIcon(icRes, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
                                 }
                                 Box(Modifier.width(6.dp))
                             }

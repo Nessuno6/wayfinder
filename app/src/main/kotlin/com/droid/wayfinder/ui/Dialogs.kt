@@ -149,7 +149,10 @@ fun Dialogs(vm: BrowserViewModel, s: AppState) {
         is Dialog.SafMountTip -> SafMountTipDialog(accountEmail = d.accountEmail, onDismiss = vm::dismissDialog, onProceed = { vm.confirmSafMountTip(it, d.accountEmail) })
         is Dialog.BatchRename -> BatchRenameDialog(d, vm::dismissDialog) { plan -> vm.batchRename(d.dir, plan) }
         Dialog.About -> AboutDialog(vm::dismissDialog)
-        Dialog.DefaultHandler -> DefaultHandlerDialog(vm::dismissDialog)
+        Dialog.DefaultHandler -> DefaultHandlerDialog(
+            onDismiss = { vm.dismissDefaultHandlerDialog(dontAskAgain = false) },
+            onDontAskAgain = { vm.dismissDefaultHandlerDialog(dontAskAgain = true) },
+        )
         is Dialog.Settings -> SettingsDialog(vm, s, d.initialSection)
         is Dialog.TextEditor -> TextEditorDialog(
             path = d.path,
@@ -1449,17 +1452,32 @@ private fun AboutDialog(onDismiss: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DefaultHandlerDialog(onDismiss: () -> Unit) {
+private fun DefaultHandlerDialog(
+    onDismiss: () -> Unit,
+    onDontAskAgain: () -> Unit,
+) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val roleLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { onDismiss() }
 
-    fun openAppDefaultSettings() {
+    fun openDefaultAppsOrRole() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val rm = ctx.getSystemService(android.app.role.RoleManager::class.java)
+            if (rm != null && runCatching { rm.isRoleAvailable("android.app.role.FILES") && !rm.isRoleHeld("android.app.role.FILES") }.getOrDefault(false)) {
+                val roleIntent = runCatching { rm.createRequestRoleIntent("android.app.role.FILES") }.getOrNull()
+                if (roleIntent != null && runCatching { roleLauncher.launch(roleIntent) }.isSuccess) {
+                    return
+                }
+            }
+        }
         val candidates = listOf(
+            android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
             android.content.Intent(
                 android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.parse("package:${ctx.packageName}"),
             ),
-            android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
             android.content.Intent(android.provider.Settings.ACTION_SETTINGS),
         )
         for (intent in candidates) {
@@ -1469,11 +1487,15 @@ private fun DefaultHandlerDialog(onDismiss: () -> Unit) {
     }
 
     fun triggerOpenWithPrompt() {
-        val downloadsIntent = android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+        val downloadsIntent = android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+        val chooser = android.content.Intent.createChooser(
+            downloadsIntent,
+            ctx.getString(R.string.default_handler_title),
+        ).apply {
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (runCatching { ctx.startActivity(downloadsIntent) }.isFailure) {
-            openAppDefaultSettings()
+        if (runCatching { ctx.startActivity(chooser) }.isFailure) {
+            openDefaultAppsOrRole()
         }
     }
 
@@ -1541,7 +1563,7 @@ private fun DefaultHandlerDialog(onDismiss: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = { onDismiss(); openAppDefaultSettings() },
+                            onClick = { onDismiss(); openDefaultAppsOrRole() },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(R.string.default_handler_app_settings), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1553,7 +1575,7 @@ private fun DefaultHandlerDialog(onDismiss: () -> Unit) {
                             Text(stringResource(R.string.default_handler_test_prompt), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         TextButton(
-                            onClick = onDismiss,
+                            onClick = onDontAskAgain,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(R.string.default_handler_not_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1565,13 +1587,13 @@ private fun DefaultHandlerDialog(onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TextButton(onClick = onDismiss) {
+                        TextButton(onClick = onDontAskAgain) {
                             Text(stringResource(R.string.default_handler_not_now), maxLines = 1)
                         }
                         OutlinedButton(onClick = { onDismiss(); triggerOpenWithPrompt() }) {
                             Text(stringResource(R.string.default_handler_test_prompt), maxLines = 1)
                         }
-                        Button(onClick = { onDismiss(); openAppDefaultSettings() }) {
+                        Button(onClick = { onDismiss(); openDefaultAppsOrRole() }) {
                             Text(stringResource(R.string.default_handler_app_settings), maxLines = 1)
                         }
                     }

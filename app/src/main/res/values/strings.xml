@@ -6,8 +6,19 @@
     <string name="google_drive_section" description="Section header in the left navigation sidebar above signed-in Google Drive accounts. [CHAR_LIMIT=25]">Google Drive</string>
     <string name="network_and_cloud_section" description="Section header in the left navigation sidebar above SMB, WebDAV, FTP, and cloud mounts. [CHAR_LIMIT=30]">Network &amp; cloud</string>
     <string name="color_tags_section" description="Section header in the left navigation sidebar above color tag filter rows. [CHAR_LIMIT=25]">Color tags</string>
+    <string name="nav_home" description="Navigation item label for the Home dashboard view. [CHAR_LIMIT=20]">Home</string>
+    <string name="nav_gallery" description="Navigation item label for the Gallery / Pictures folder. [CHAR_LIMIT=20]">Gallery</string>
     <string name="nav_recents" description="Navigation item label in the sidebar and breadcrumb bar for recently modified files. [CHAR_LIMIT=20]">Recents</string>
     <string name="nav_starred" description="Navigation item label in the sidebar and breadcrumb bar for user-starred files and folders. [CHAR_LIMIT=20]">Starred</string>
+    <string name="home_recent_tab" description="Pill tab label for Recent files on the Home screen. [CHAR_LIMIT=20]">Recent</string>
+    <string name="home_favourites_tab" description="Pill tab label for Favourite/Starred files on the Home screen. [CHAR_LIMIT=20]">Favourites</string>
+    <string name="home_stored_locally" description="Subtitle under local Quick Access folders on the Home screen. [CHAR_LIMIT=30]">Stored locally</string>
+    <string name="home_date_accessed" description="Table column header for date accessed on the Home screen. [CHAR_LIMIT=25]">Date accessed</string>
+    <string name="home_size_column" description="Table column header for file size on the Home screen. [CHAR_LIMIT=20]">Size</string>
+    <string name="cmd_new" description="Command bar button label to create a new folder or file. [CHAR_LIMIT=15]">New</string>
+    <string name="cmd_view" description="Command bar button label to switch file view mode. [CHAR_LIMIT=15]">View</string>
+    <string name="cmd_filter" description="Command bar button label to filter files. [CHAR_LIMIT=15]">Filter</string>
+    <string name="cmd_details" description="Command bar button label to toggle the Details preview pane. [CHAR_LIMIT=15]">Details</string>
     <string name="nav_trash" description="Navigation item label in the sidebar and breadcrumb bar for the Trash bin. [CHAR_LIMIT=20]">Trash</string>
     <string name="search_placeholder" description="Accessibility label for the toolbar search input field used to filter files by name. [CHAR_LIMIT=32]">Search files</string>
     <string name="search_files_placeholder" description="Placeholder hint text inside the top toolbar search input field when empty. [CHAR_LIMIT=25]">Search files</string>

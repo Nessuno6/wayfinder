@@ -4,6 +4,9 @@
 package com.droid.wayfinder
 
 import android.app.ActivityOptions
+import android.app.HandoffActivityData
+import android.app.HandoffActivityDataRequestInfo
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -16,12 +19,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -38,6 +43,7 @@ import com.droid.wayfinder.data.NotepadEngine
 import com.droid.wayfinder.data.NotepadTab
 import com.droid.wayfinder.data.Settings
 import com.droid.wayfinder.data.ThemeMode
+import com.droid.wayfinder.data.WayfinderHandoff
 import com.droid.wayfinder.ui.NotepadScreen
 import com.droid.wayfinder.ui.theme.WayfinderTheme
 import kotlinx.coroutines.Dispatchers
@@ -56,10 +62,27 @@ import java.util.concurrent.atomic.AtomicLong
 class NotepadActivity : ComponentActivity() {
     companion object {
         const val EXTRA_NOTEPAD_PATH = "com.droid.wayfinder.extra.NOTEPAD_PATH"
+        private const val EXTRA_HANDOFF_DRAFT_TITLE = "com.droid.wayfinder.extra.HANDOFF_DRAFT_TITLE"
+        private const val EXTRA_HANDOFF_DRAFT_TEXT = "com.droid.wayfinder.extra.HANDOFF_DRAFT_TEXT"
+        private const val EXTRA_HANDOFF_DRAFT_MARKDOWN = "com.droid.wayfinder.extra.HANDOFF_DRAFT_MARKDOWN"
+        private const val EXTRA_HANDOFF_DRAFT_LINE_ENDING = "com.droid.wayfinder.extra.HANDOFF_DRAFT_LINE_ENDING"
         private const val WINDOWING_MODE_FREEFORM = 5
         private const val MAX_BYTES = 4 * 1024 * 1024
         private val cascadeCounter = AtomicInteger(0)
         private val nextTabIdGen = AtomicLong(1L)
+
+        fun launchFromHandoff(ctx: Context, payload: WayfinderHandoff.HandoffPayload.Notepad) {
+            val exactLocal = WayfinderHandoff.resolveExactLocalFile(payload.portablePath)
+            val intent = Intent(ctx, NotepadActivity::class.java).apply {
+                if (exactLocal != null) putExtra(EXTRA_NOTEPAD_PATH, exactLocal)
+                putExtra(EXTRA_HANDOFF_DRAFT_TITLE, payload.title)
+                if (payload.inlineText != null) putExtra(EXTRA_HANDOFF_DRAFT_TEXT, payload.inlineText)
+                putExtra(EXTRA_HANDOFF_DRAFT_MARKDOWN, payload.isMarkdown)
+                putExtra(EXTRA_HANDOFF_DRAFT_LINE_ENDING, payload.lineEnding.name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        }
 
         fun launch(ctx: Context, path: String? = null, freeform: Boolean = true) {
             val isLargeScreen = ctx.resources.configuration.smallestScreenWidthDp >= 600
@@ -91,6 +114,7 @@ class NotepadActivity : ComponentActivity() {
     }
 
     private var incomingIntentState by mutableStateOf<Intent?>(null)
+    @Volatile private var activeTabSnapshot: NotepadTab? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,6 +126,7 @@ class NotepadActivity : ComponentActivity() {
         incomingIntentState = intent
 
         val settings = Settings(applicationContext)
+        WayfinderHandoff.applyHandoffEnabled(this, settings.handoffEnabled)
         setContent {
             val dark = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
@@ -300,13 +325,40 @@ class NotepadActivity : ComponentActivity() {
                 LaunchedEffect(incomingIntentState) {
                     val inc = incomingIntentState ?: return@LaunchedEffect
                     val extraPath = inc.getStringExtra(EXTRA_NOTEPAD_PATH)?.takeIf { it.isNotBlank() }
+                    val handoffText = inc.getStringExtra(EXTRA_HANDOFF_DRAFT_TEXT)
+                    val handoffTitle = inc.getStringExtra(EXTRA_HANDOFF_DRAFT_TITLE)?.takeIf { it.isNotBlank() }
+                    val handoffMd = inc.getBooleanExtra(EXTRA_HANDOFF_DRAFT_MARKDOWN, false)
+                    val handoffLe = inc.getStringExtra(EXTRA_HANDOFF_DRAFT_LINE_ENDING)
+                        ?.let { name -> runCatching { LineEnding.valueOf(name) }.getOrNull() }
+                        ?: LineEnding.LF
                     val dataUri = inc.data
                     when {
+                        handoffText != null -> {
+                            val norm = NotepadEngine.normalizeForEditor(handoffText)
+                            val id = nextTabIdGen.getAndIncrement()
+                            tabs.add(
+                                NotepadTab(
+                                    id = id,
+                                    title = handoffTitle ?: extraPath?.let { FsPath.name(it) } ?: "Untitled.txt",
+                                    path = extraPath,
+                                    text = norm,
+                                    savedText = if (extraPath == null) "" else norm,
+                                    lineEnding = handoffLe,
+                                    isMarkdown = handoffMd,
+                                ),
+                            )
+                            activeTabId = id
+                            statusMessage = "Continued via Handoff"
+                        }
                         extraPath != null -> openLocalPath(extraPath)
                         dataUri != null && dataUri.scheme == "file" && !dataUri.path.isNullOrBlank() -> openLocalPath(dataUri.path!!)
                         dataUri != null -> openContentUri(dataUri)
                         tabs.isEmpty() -> addNewUntitled(markdown = false)
                     }
+                }
+
+                SideEffect {
+                    activeTabSnapshot = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
                 }
 
                 NotepadScreen(
@@ -383,6 +435,21 @@ class NotepadActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         incomingIntentState = intent
+    }
+
+    @RequiresApi(37)
+    override fun onHandoffActivityDataRequested(
+        handoffRequestInfo: HandoffActivityDataRequestInfo,
+    ): HandoffActivityData {
+        val tab = activeTabSnapshot
+        val extras = WayfinderHandoff.buildNotepadExtras(
+            title = tab?.title ?: "Untitled.txt",
+            path = tab?.path,
+            text = tab?.text.orEmpty(),
+            isMarkdown = tab?.isMarkdown ?: false,
+            lineEnding = tab?.lineEnding ?: LineEnding.LF,
+        )
+        return WayfinderHandoff.buildActivityData(ComponentName(this, MainActivity::class.java), extras)
     }
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {

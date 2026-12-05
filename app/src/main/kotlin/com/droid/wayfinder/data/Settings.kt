@@ -225,6 +225,11 @@ class Settings(context: Context) {
     var photoViewerPluginEnabled: Boolean
         get() = p.getBoolean("photoViewerPluginEnabled", true)
         set(v) = p.edit().putBoolean("photoViewerPluginEnabled", v).apply()
+
+    /** Android 17 (API 37) Cross-Device Handoff ("Continue On") for Browser, Notepad, and Photos. */
+    var handoffEnabled: Boolean
+        get() = p.getBoolean("handoffEnabled", true)
+        set(v) = p.edit().putBoolean("handoffEnabled", v).apply()
 }
 
 fun normalizeColumnOrder(order: List<SortKey>): List<SortKey> {

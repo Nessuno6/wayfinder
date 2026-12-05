@@ -4,6 +4,9 @@
 package com.droid.wayfinder
 
 import android.app.ActivityOptions
+import android.app.HandoffActivityData
+import android.app.HandoffActivityDataRequestInfo
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -14,6 +17,7 @@ import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,9 +83,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.droid.wayfinder.data.DecodedPhoto
+import com.droid.wayfinder.data.FsPath
 import com.droid.wayfinder.data.PhotoExportFormat
 import com.droid.wayfinder.data.PhotoFormatEngine
 import com.droid.wayfinder.data.PhotoMetadata
+import com.droid.wayfinder.data.Settings
+import com.droid.wayfinder.data.WayfinderHandoff
 import com.droid.wayfinder.data.formatSize
 import com.droid.wayfinder.ui.OneUiIcon
 import com.droid.wayfinder.ui.OneUiIcons
@@ -132,6 +139,9 @@ class PhotoViewerActivity : ComponentActivity() {
         }
     }
 
+    @Volatile private var activePhotoPath: String? = null
+    @Volatile private var activePhotoName: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -143,10 +153,13 @@ class PhotoViewerActivity : ComponentActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
+        WayfinderHandoff.applyHandoffEnabled(this, Settings(applicationContext).handoffEnabled)
 
         val initialPath = intent.getStringExtra(EXTRA_PHOTO_PATH)?.takeIf { it.isNotBlank() }
             ?: intent.data?.takeIf { it.scheme == "file" }?.path
         val initialUri = if (initialPath == null) intent.data else null
+        activePhotoPath = initialPath
+        activePhotoName = initialPath?.let { File(it).name }
 
         setContent {
             WayfinderTheme(dark = true) {
@@ -155,12 +168,32 @@ class PhotoViewerActivity : ComponentActivity() {
                     initialUri = initialUri,
                     isMultiWindow = isInMultiWindowMode,
                     queryName = ::queryDisplayName,
+                    onActivePhotoChanged = { path, name ->
+                        activePhotoPath = path
+                        activePhotoName = name
+                    },
                     onShareFile = ::shareLocalFile,
                     onShareUri = ::shareUri,
                     onClose = { finish() },
                 )
             }
         }
+    }
+
+    @RequiresApi(37)
+    override fun onHandoffActivityDataRequested(
+        handoffRequestInfo: HandoffActivityDataRequestInfo,
+    ): HandoffActivityData {
+        val path = activePhotoPath
+        val extras = if (!path.isNullOrBlank()) {
+            WayfinderHandoff.buildPhotoExtras(
+                path = path,
+                fileName = activePhotoName ?: File(path).name,
+            )
+        } else {
+            WayfinderHandoff.buildBrowserExtras(path = FsPath.HOME_ROOT)
+        }
+        return WayfinderHandoff.buildActivityData(ComponentName(this, MainActivity::class.java), extras)
     }
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {
@@ -200,6 +233,7 @@ private fun PhotoViewerContent(
     initialUri: Uri?,
     isMultiWindow: Boolean,
     queryName: (Uri) -> String?,
+    onActivePhotoChanged: (path: String?, name: String) -> Unit,
     onShareFile: (File) -> Unit,
     onShareUri: (Uri, String) -> Unit,
     onClose: () -> Unit,
@@ -240,6 +274,10 @@ private fun PhotoViewerContent(
 
     val currentFile: File? = siblings.getOrNull(currentIndex)
     val displayTitle = currentFile?.name ?: initialUri?.let(queryName) ?: "Photo"
+
+    LaunchedEffect(currentFile?.absolutePath, displayTitle) {
+        onActivePhotoChanged(currentFile?.absolutePath, displayTitle)
+    }
 
     // Decode active photo whenever index or URI changes
     LaunchedEffect(currentFile?.absolutePath, initialUri) {

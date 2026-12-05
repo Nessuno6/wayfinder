@@ -9,14 +9,14 @@ base.archivesName.set("Wayfinder")
 
 android {
   namespace = "com.droid.wayfinder"
-  compileSdk = 36
+  compileSdk = 37
   defaultConfig {
     applicationId = "com.droid.wayfinder"
     minSdk = 30
     targetSdk = 36
     // Bump every release. Google Play already has 13 (the Play build of v2.1), so releases continue monotonically.
-    versionCode = 30
-    versionName = "3.9.1"
+    versionCode = 31
+    versionName = "3.10"
     // Pure Kotlin/JVM app: no native libs, so the single APK runs on x86_64 and arm64-v8a.
   }
 

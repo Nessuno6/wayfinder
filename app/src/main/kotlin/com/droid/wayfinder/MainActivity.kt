@@ -3,6 +3,8 @@
 
 package com.droid.wayfinder
 
+import android.app.HandoffActivityData
+import android.app.HandoffActivityDataRequestInfo
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -16,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +56,9 @@ import com.droid.wayfinder.ui.theme.WayfinderTheme
 
 class MainActivity : ComponentActivity() {
     private var vmOrNull: BrowserViewModel? = null
+    private var pendingHandoffSearch: String? = null
+    private var pendingHandoffViewMode: com.droid.wayfinder.data.ViewMode? = null
+    private var pendingHandoffToast: String? = null
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         com.droid.wayfinder.ui.PointerSource.update(ev)
@@ -67,6 +73,10 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
+        com.droid.wayfinder.data.WayfinderHandoff.applyHandoffEnabled(
+            this,
+            !isPickerActivityIntent(intent) && hasAccess() && com.droid.wayfinder.data.Settings(applicationContext).handoffEnabled,
+        )
         // Video frame decoding for thumbnails and Quick Look.
         runCatching {
             coil3.SingletonImageLoader.setSafe { ctx ->
@@ -119,10 +129,29 @@ class MainActivity : ComponentActivity() {
                 if (granted) {
                     val vm: BrowserViewModel by viewModels()
                     vmOrNull = vm
+                    val s by vm.state.collectAsState()
+                    androidx.compose.runtime.LaunchedEffect(s.handoffEnabled, s.picker) {
+                        com.droid.wayfinder.data.WayfinderHandoff.applyHandoffEnabled(
+                            this@MainActivity,
+                            s.handoffEnabled && s.picker == null,
+                        )
+                    }
                     androidx.compose.runtime.LaunchedEffect(vm) {
                         if (intent?.action == com.droid.wayfinder.data.AppShortcuts.ACTION_OPEN_SHORTCUT) {
                             intent?.removeExtra(BrowserViewModel.EXTRA_OPEN_IN_NEW_TAB)
                             intent?.removeExtra(BrowserViewModel.EXTRA_PATH)
+                        }
+                        pendingHandoffViewMode?.let { mode ->
+                            pendingHandoffViewMode = null
+                            vm.setViewMode(mode)
+                        }
+                        pendingHandoffSearch?.let { q ->
+                            pendingHandoffSearch = null
+                            if (q.isNotBlank()) vm.setQuery(q)
+                        }
+                        pendingHandoffToast?.let { msg ->
+                            pendingHandoffToast = null
+                            vm.toast(msg)
                         }
                         if (hasAccessOverride == null) {
                             vm.maybeShowDefaultHandlerPrompt()
@@ -142,6 +171,38 @@ class MainActivity : ComponentActivity() {
         // Exported activity: other apps may send anything. Internal extras need our token (see IntentGuard).
         val i = IntentGuard.sanitize(this, intent ?: return true).also { if (it !== intent) intent = it }
         try {
+            val handoff = com.droid.wayfinder.data.WayfinderHandoff.parseIntent(i)
+            if (handoff != null) {
+                com.droid.wayfinder.data.WayfinderHandoff.clearExtras(i)
+                when (handoff) {
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Browser -> {
+                        val resolved = com.droid.wayfinder.data.WayfinderHandoff.resolvePortablePath(handoff.portablePath)
+                        i.putExtra(BrowserViewModel.EXTRA_PATH, resolved)
+                        i.putExtra(BrowserViewModel.EXTRA_OPEN_IN_NEW_TAB, true)
+                        pendingHandoffSearch = handoff.searchQuery.takeIf { it.isNotBlank() }
+                        pendingHandoffViewMode = handoff.viewMode
+                        return true
+                    }
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Notepad -> {
+                        NotepadActivity.launchFromHandoff(this, handoff)
+                        if (isInitialLaunch) return false
+                        return true
+                    }
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Photo -> {
+                        val exact = com.droid.wayfinder.data.WayfinderHandoff.resolveExactLocalFile(handoff.portablePath)
+                        if (exact != null) {
+                            PhotoViewerActivity.launch(this, path = exact, freeform = false)
+                            if (isInitialLaunch) return false
+                            return true
+                        }
+                        val fallbackDir = com.droid.wayfinder.data.WayfinderHandoff.resolvePortablePath(handoff.portablePath)
+                        i.putExtra(BrowserViewModel.EXTRA_PATH, fallbackDir)
+                        i.putExtra(BrowserViewModel.EXTRA_OPEN_IN_NEW_TAB, true)
+                        pendingHandoffToast = "${handoff.fileName} isn't stored on this device"
+                        return true
+                    }
+                }
+            }
             when (i.action) {
                 Intent.ACTION_GET_CONTENT, Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_PICK -> {
                     val mimes = (runCatching { i.getStringArrayExtra(Intent.EXTRA_MIME_TYPES) }.getOrNull())
@@ -197,6 +258,22 @@ class MainActivity : ComponentActivity() {
             intent = Intent(i.action)
         }
         return true
+    }
+
+    @RequiresApi(37)
+    override fun onHandoffActivityDataRequested(
+        handoffRequestInfo: HandoffActivityDataRequestInfo,
+    ): HandoffActivityData {
+        val state = vmOrNull?.state?.value
+        val active = state?.active
+        val path = active?.path ?: com.droid.wayfinder.data.FsPath.HOME_ROOT
+        val search = if (active?.searching == true) active.query else ""
+        val extras = com.droid.wayfinder.data.WayfinderHandoff.buildBrowserExtras(
+            path = path,
+            searchQuery = search,
+            viewMode = active?.viewMode,
+        )
+        return com.droid.wayfinder.data.WayfinderHandoff.buildActivityData(componentName, extras)
     }
 
     override fun onProvideKeyboardShortcuts(
@@ -337,6 +414,38 @@ class MainActivity : ComponentActivity() {
 
         internal fun routeNewIntent(context: android.content.Context, intent: Intent, vm: BrowserViewModel?): Boolean {
             val i = runCatching { IntentGuard.sanitize(context, intent) }.getOrNull() ?: return false
+            val handoff = com.droid.wayfinder.data.WayfinderHandoff.parseIntent(i)
+            if (handoff != null) {
+                com.droid.wayfinder.data.WayfinderHandoff.clearExtras(i)
+                when (handoff) {
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Browser -> {
+                        if (vm == null) return false
+                        val resolved = com.droid.wayfinder.data.WayfinderHandoff.resolvePortablePath(handoff.portablePath)
+                        vm.openExternalPath(resolved)
+                        handoff.viewMode?.let { vm.setViewMode(it) }
+                        if (handoff.searchQuery.isNotBlank()) vm.setQuery(handoff.searchQuery)
+                        return true
+                    }
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Notepad -> {
+                        NotepadActivity.launchFromHandoff(context, handoff)
+                        return true
+                    }
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Photo -> {
+                        val exact = com.droid.wayfinder.data.WayfinderHandoff.resolveExactLocalFile(handoff.portablePath)
+                        if (exact != null) {
+                            PhotoViewerActivity.launch(context, path = exact, freeform = false)
+                            return true
+                        }
+                        if (vm != null) {
+                            val fallbackDir = com.droid.wayfinder.data.WayfinderHandoff.resolvePortablePath(handoff.portablePath)
+                            vm.openExternalPath(fallbackDir)
+                            vm.toast("${handoff.fileName} isn't stored on this device")
+                            return true
+                        }
+                        return false
+                    }
+                }
+            }
             if (i.action == com.droid.wayfinder.data.AppShortcuts.ACTION_OPEN_SHORTCUT) {
                 val target = runCatching { AppShortcutSync.resolveIncomingShortcut(context, i) }.getOrNull() ?: return false
                 if (vm == null) return false

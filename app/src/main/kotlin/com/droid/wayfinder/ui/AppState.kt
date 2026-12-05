@@ -302,6 +302,8 @@ data class AppState(
     val notepadPluginEnabled: Boolean = true,
     /** Whether the optional Wayfinder Photos plugin (PNG / DNG / HEIC / HEIF / RAW) is enabled. */
     val photoViewerPluginEnabled: Boolean = true,
+    /** Whether Android 17 (API 37) Cross-Device Handoff ("Continue On") is enabled. */
+    val handoffEnabled: Boolean = true,
     /** True while checking GitHub Releases for main app + plugin updates. */
     val checkingUpdates: Boolean = false,
     /** Latest unified update check report for Wayfinder + plugins, if checked in this session. */

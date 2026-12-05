@@ -137,6 +137,11 @@ internal class BrowserToolsController(private val vm: BrowserViewModel) {
         com.droid.wayfinder.PhotoPluginAlias.sync(vm.app, enabled)
     }
 
+    fun setHandoffEnabled(enabled: Boolean) {
+        vm.settings.handoffEnabled = enabled
+        vm._state.update { it.copy(handoffEnabled = enabled) }
+    }
+
     fun openPhotoViewer(path: String) {
         val useFreeform = vm._state.value.freeformQuickLookByDefault
         com.droid.wayfinder.PhotoViewerActivity.launch(vm.app, path = path, freeform = useFreeform)

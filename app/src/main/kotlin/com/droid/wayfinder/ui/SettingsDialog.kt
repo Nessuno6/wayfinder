@@ -855,6 +855,18 @@ private fun SystemAndAboutSettingsContent(vm: BrowserViewModel, s: AppState) {
 
     SettingsCard(title = "System & prompts") {
         SettingsToggleRow(
+            title = "Cross-device Handoff",
+            subtitle = if (com.droid.wayfinder.data.WayfinderHandoff.isSupportedOnDevice) {
+                "Continue your open folder, search, Notepad draft, or photo on nearby Android 17 devices"
+            } else {
+                "Requires Android 17 (API 37) to continue activities across nearby devices"
+            },
+            badge = if (com.droid.wayfinder.data.WayfinderHandoff.isSupportedOnDevice) "Android 17" else null,
+            checked = s.handoffEnabled,
+            onCheckedChange = { vm.setHandoffEnabled(it) },
+        )
+        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+        SettingsToggleRow(
             title = "Show folder-picker mount tip",
             subtitle = "Display setup guidance before opening Android's folder picker for cloud or external storage",
             checked = s.showSafMountTip,

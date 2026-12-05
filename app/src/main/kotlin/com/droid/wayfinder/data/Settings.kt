@@ -226,6 +226,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("photoViewerPluginEnabled", true)
         set(v) = p.edit().putBoolean("photoViewerPluginEnabled", v).apply()
 
+    /** Optional Wayfinder Video Player plugin (Media3 ExoPlayer with gestures, speed, audio/subtitle tracks). */
+    var videoPlayerPluginEnabled: Boolean
+        get() = p.getBoolean("videoPlayerPluginEnabled", true)
+        set(v) = p.edit().putBoolean("videoPlayerPluginEnabled", v).apply()
+
     /** Android 17 (API 37) Cross-Device Handoff ("Continue On") for Browser, Notepad, and Photos. */
     var handoffEnabled: Boolean
         get() = p.getBoolean("handoffEnabled", true)

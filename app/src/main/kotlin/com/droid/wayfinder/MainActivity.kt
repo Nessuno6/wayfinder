@@ -201,6 +201,19 @@ class MainActivity : ComponentActivity() {
                         pendingHandoffToast = "${handoff.fileName} isn't stored on this device"
                         return true
                     }
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Video -> {
+                        val exact = com.droid.wayfinder.data.WayfinderHandoff.resolveExactLocalFile(handoff.portablePath)
+                        if (exact != null) {
+                            VideoPlayerActivity.launch(this, path = exact, startPositionMs = handoff.positionMs, freeform = false)
+                            if (isInitialLaunch) return false
+                            return true
+                        }
+                        val fallbackDir = com.droid.wayfinder.data.WayfinderHandoff.resolvePortablePath(handoff.portablePath)
+                        i.putExtra(BrowserViewModel.EXTRA_PATH, fallbackDir)
+                        i.putExtra(BrowserViewModel.EXTRA_OPEN_IN_NEW_TAB, true)
+                        pendingHandoffToast = "${handoff.fileName} isn't stored on this device"
+                        return true
+                    }
                 }
             }
             when (i.action) {
@@ -434,6 +447,20 @@ class MainActivity : ComponentActivity() {
                         val exact = com.droid.wayfinder.data.WayfinderHandoff.resolveExactLocalFile(handoff.portablePath)
                         if (exact != null) {
                             PhotoViewerActivity.launch(context, path = exact, freeform = false)
+                            return true
+                        }
+                        if (vm != null) {
+                            val fallbackDir = com.droid.wayfinder.data.WayfinderHandoff.resolvePortablePath(handoff.portablePath)
+                            vm.openExternalPath(fallbackDir)
+                            vm.toast("${handoff.fileName} isn't stored on this device")
+                            return true
+                        }
+                        return false
+                    }
+                    is com.droid.wayfinder.data.WayfinderHandoff.HandoffPayload.Video -> {
+                        val exact = com.droid.wayfinder.data.WayfinderHandoff.resolveExactLocalFile(handoff.portablePath)
+                        if (exact != null) {
+                            VideoPlayerActivity.launch(context, path = exact, startPositionMs = handoff.positionMs, freeform = false)
                             return true
                         }
                         if (vm != null) {

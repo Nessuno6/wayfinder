@@ -50,6 +50,7 @@ data class UnifiedUpdateReport(
 object WayfinderPluginRegistry {
     const val ID_NOTEPAD = "notepad"
     const val ID_PHOTO_VIEWER = "photo_viewer"
+    const val ID_VIDEO_PLAYER = "video_player"
     const val ID_TERMINAL = "terminal"
     const val ID_STORAGE_ANALYZER = "storage_analyzer"
     const val ID_PRIVILEGED = "privileged"
@@ -71,8 +72,17 @@ object WayfinderPluginRegistry {
             ),
             WayfinderPluginInfo(
                 id = ID_PHOTO_VIEWER,
-                name = "Wayfinder Photos",
-                description = "Pro photo & RAW viewer for PNG, JPEG, HEIC, HEIF, AVIF, WebP, TIFF, DNG (Expert RAW), CR2/CR3, NEF, ARW, and RAF with EXIF metadata and PNG/JPEG/WebP converter.",
+                name = "Wayfinder Photos & RAW Studio",
+                description = "Pro photo & RAW viewer/editor for PNG, JPEG, HEIC, HEIF, AVIF, WebP, TIFF, DNG (Expert RAW), CR2/CR3, NEF, ARW, and RAF with GPU AGSL non-destructive editing, histogram, presets, EXIF metadata, and converter.",
+                version = appVer,
+                kind = PluginKind.Bundled,
+                toggleable = true,
+                launchable = false,
+            ),
+            WayfinderPluginInfo(
+                id = ID_VIDEO_PLAYER,
+                name = "Wayfinder Video Player",
+                description = "Hardware-accelerated Media3 video player for MP4, MKV, WebM, MOV, AVI, and TS with NextPlayer-style swipe gestures (brightness, volume, seek), playback speed, audio & subtitle tracks, screen lock, and Android 17 Handoff.",
                 version = appVer,
                 kind = PluginKind.Bundled,
                 toggleable = true,

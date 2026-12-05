@@ -34,10 +34,13 @@ object WayfinderHandoff {
     const val EXTRA_NOTE_MARKDOWN = "com.droid.wayfinder.handoff.NOTE_MARKDOWN"
     const val EXTRA_NOTE_LINE_ENDING = "com.droid.wayfinder.handoff.NOTE_LINE_ENDING"
     const val EXTRA_PHOTO_NAME = "com.droid.wayfinder.handoff.PHOTO_NAME"
+    const val EXTRA_VIDEO_NAME = "com.droid.wayfinder.handoff.VIDEO_NAME"
+    const val EXTRA_VIDEO_POSITION_MS = "com.droid.wayfinder.handoff.VIDEO_POSITION_MS"
 
     const val KIND_BROWSER = "browser"
     const val KIND_NOTEPAD = "notepad"
     const val KIND_PHOTO = "photo"
+    const val KIND_VIDEO = "video"
 
     private const val PORTABLE_STORAGE_PREFIX = "storage://"
     private const val MAX_PATH_CHARS = 2048
@@ -68,6 +71,12 @@ object WayfinderHandoff {
         data class Photo(
             val portablePath: String,
             val fileName: String,
+        ) : HandoffPayload
+
+        data class Video(
+            val portablePath: String,
+            val fileName: String,
+            val positionMs: Long = 0L,
         ) : HandoffPayload
     }
 
@@ -219,6 +228,19 @@ object WayfinderHandoff {
         putString(EXTRA_PHOTO_NAME, fileName.trim().take(MAX_TITLE_CHARS))
     }
 
+    fun buildVideoExtras(
+        path: String,
+        fileName: String,
+        positionMs: Long = 0L,
+        primaryStorageRoot: String = defaultPrimaryStorageRoot(),
+    ): PersistableBundle = PersistableBundle().apply {
+        putInt(EXTRA_VERSION, HANDOFF_VERSION)
+        putString(EXTRA_KIND, KIND_VIDEO)
+        putString(EXTRA_PATH, toPortablePath(path, primaryStorageRoot))
+        putString(EXTRA_VIDEO_NAME, fileName.trim().take(MAX_TITLE_CHARS))
+        putLong(EXTRA_VIDEO_POSITION_MS, positionMs.coerceAtLeast(0L))
+    }
+
     /** Returns true if [intent] carries a valid Wayfinder Handoff payload. */
     fun hasHandoffPayload(intent: Intent?): Boolean {
         if (intent == null) return false
@@ -265,6 +287,13 @@ object WayfinderHandoff {
                         ?.ifEmpty { FsPath.name(path) } ?: FsPath.name(path)
                     HandoffPayload.Photo(portablePath = path, fileName = name)
                 }
+                KIND_VIDEO -> {
+                    val path = sanitizePathString(intent.getStringExtra(EXTRA_PATH)) ?: return null
+                    val name = intent.getStringExtra(EXTRA_VIDEO_NAME)?.trim()?.take(MAX_TITLE_CHARS)
+                        ?.ifEmpty { FsPath.name(path) } ?: FsPath.name(path)
+                    val pos = intent.getLongExtra(EXTRA_VIDEO_POSITION_MS, 0L).coerceAtLeast(0L)
+                    HandoffPayload.Video(portablePath = path, fileName = name, positionMs = pos)
+                }
                 else -> null
             }
         }.getOrNull()
@@ -276,7 +305,7 @@ object WayfinderHandoff {
         listOf(
             EXTRA_VERSION, EXTRA_KIND, EXTRA_PATH, EXTRA_SEARCH, EXTRA_VIEW_MODE,
             EXTRA_NOTE_TITLE, EXTRA_NOTE_TEXT, EXTRA_NOTE_MARKDOWN, EXTRA_NOTE_LINE_ENDING,
-            EXTRA_PHOTO_NAME,
+            EXTRA_PHOTO_NAME, EXTRA_VIDEO_NAME, EXTRA_VIDEO_POSITION_MS,
         ).forEach { runCatching { intent.removeExtra(it) } }
     }
 

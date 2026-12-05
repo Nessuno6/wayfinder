@@ -162,10 +162,12 @@ internal class BrowserStartupController(private val vm: BrowserViewModel) {
             millerLeafGrid = settings.millerLeafGrid,
             notepadPluginEnabled = settings.notepadPluginEnabled,
             photoViewerPluginEnabled = settings.photoViewerPluginEnabled,
+            videoPlayerPluginEnabled = settings.videoPlayerPluginEnabled,
             handoffEnabled = settings.handoffEnabled,
         )
         com.droid.wayfinder.NotepadPluginAlias.sync(vm.app, settings.notepadPluginEnabled)
         com.droid.wayfinder.PhotoPluginAlias.sync(vm.app, settings.photoViewerPluginEnabled)
+        com.droid.wayfinder.VideoPluginAlias.sync(vm.app, settings.videoPlayerPluginEnabled)
         vm.privilegedAccess.enabled = settings.privilegedEnabled
         vm.refreshMounts()
         vm.refreshDirectoryIndex()

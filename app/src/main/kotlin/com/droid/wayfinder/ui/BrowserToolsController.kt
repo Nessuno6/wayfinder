@@ -137,6 +137,17 @@ internal class BrowserToolsController(private val vm: BrowserViewModel) {
         com.droid.wayfinder.PhotoPluginAlias.sync(vm.app, enabled)
     }
 
+    fun setVideoPlayerPluginEnabled(enabled: Boolean) {
+        vm.settings.videoPlayerPluginEnabled = enabled
+        vm._state.update { it.copy(videoPlayerPluginEnabled = enabled) }
+        com.droid.wayfinder.VideoPluginAlias.sync(vm.app, enabled)
+    }
+
+    fun openVideoPlayer(path: String) {
+        val useFreeform = vm._state.value.freeformQuickLookByDefault
+        com.droid.wayfinder.VideoPlayerActivity.launch(vm.app, path = path, freeform = useFreeform)
+    }
+
     fun setHandoffEnabled(enabled: Boolean) {
         vm.settings.handoffEnabled = enabled
         vm._state.update { it.copy(handoffEnabled = enabled) }

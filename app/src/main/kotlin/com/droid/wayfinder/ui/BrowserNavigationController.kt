@@ -240,6 +240,13 @@ internal class BrowserNavigationController(private val vm: BrowserViewModel) {
             vm.openPhotoViewer(entry.path)
             return
         }
+        if (!entry.isDir && !newTab && vm._state.value.videoPlayerPluginEnabled &&
+            FsPath.isLocalFile(entry.path) &&
+            com.droid.wayfinder.data.VideoPlayerEngine.isSupportedVideo(entry.name)
+        ) {
+            vm.openVideoPlayer(entry.path)
+            return
+        }
         if (!entry.isDir && entry.kind == FileKind.Image && !newTab && vm._state.value.imageTapOpensQuickLook) {
             vm.setSelection(setOf(entry.path), vm.tab.id)
             vm._state.update { it.copy(quickLook = entry.path) }

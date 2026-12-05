@@ -66,8 +66,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -84,14 +87,18 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.droid.wayfinder.data.DecodedPhoto
 import com.droid.wayfinder.data.FsPath
+import com.droid.wayfinder.data.PhotoAdjustments
+import com.droid.wayfinder.data.PhotoEditorEngine
 import com.droid.wayfinder.data.PhotoExportFormat
 import com.droid.wayfinder.data.PhotoFormatEngine
 import com.droid.wayfinder.data.PhotoMetadata
+import com.droid.wayfinder.data.RgbHistogram
 import com.droid.wayfinder.data.Settings
 import com.droid.wayfinder.data.WayfinderHandoff
 import com.droid.wayfinder.data.formatSize
 import com.droid.wayfinder.ui.OneUiIcon
 import com.droid.wayfinder.ui.OneUiIcons
+import com.droid.wayfinder.ui.PhotoEditorStudioPanel
 import com.droid.wayfinder.ui.theme.OneUiShapes
 import com.droid.wayfinder.ui.theme.WayfinderTheme
 import com.droid.wayfinder.ui.theme.rememberDevicePopupShape
@@ -252,6 +259,12 @@ private fun PhotoViewerContent(
     var rotationDeg by remember { mutableFloatStateOf(0f) }
     var chromeVisible by remember { mutableStateOf(true) }
     var showInfo by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
+    var adjustments by remember { mutableStateOf(PhotoAdjustments()) }
+    var compareOriginal by remember { mutableStateOf(false) }
+    var histogram by remember { mutableStateOf<RgbHistogram?>(null) }
+    var imageBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    var exporting by remember { mutableStateOf(false) }
     var exportMenuOpen by remember { mutableStateOf(false) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
 
@@ -286,6 +299,9 @@ private fun PhotoViewerContent(
         scale = 1f
         offset = Offset.Zero
         rotationDeg = 0f
+        adjustments = PhotoAdjustments()
+        compareOriginal = false
+        histogram = null
         toastMsg = null
         val result = withContext(Dispatchers.IO) {
             when {
@@ -298,6 +314,9 @@ private fun PhotoViewerContent(
             onSuccess = { photo ->
                 decoded = photo
                 loading = false
+                histogram = withContext(Dispatchers.Default) {
+                    PhotoEditorEngine.computeHistogram(photo.bitmap)
+                }
             },
             onFailure = { e ->
                 decoded = null
@@ -380,18 +399,30 @@ private fun PhotoViewerContent(
                 decoded != null -> {
                     val bmp = decoded!!.bitmap
                     val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                    val activeAdj = if (compareOriginal) PhotoAdjustments() else adjustments
+                    val gpuEffect = remember(activeAdj, imageBoxSize) {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            PhotoEditorEngine.createAgslRenderEffect(
+                                activeAdj,
+                                imageBoxSize.width.toFloat(),
+                                imageBoxSize.height.toFloat(),
+                            )?.asComposeRenderEffect()
+                        } else null
+                    }
                     Image(
                         bitmap = imageBitmap,
                         contentDescription = displayTitle,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
+                            .onSizeChanged { imageBoxSize = it }
                             .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
+                                scaleX = scale * (if (!compareOriginal && adjustments.flipH) -1f else 1f),
+                                scaleY = scale * (if (!compareOriginal && adjustments.flipV) -1f else 1f),
                                 translationX = offset.x,
                                 translationY = offset.y,
                                 rotationZ = rotationDeg,
+                                renderEffect = gpuEffect,
                             ),
                     )
                 }
@@ -514,8 +545,13 @@ private fun PhotoViewerContent(
                             }
                         }
                     }
+                    GlassActionSlot(OneUiIcons.Edit, "RAW / Photo Editor", active = showEditor) {
+                        showEditor = !showEditor
+                        if (showEditor) showInfo = false
+                    }
                     GlassActionSlot(OneUiIcons.DetailsPane, "Photo info (EXIF)", active = showInfo) {
                         showInfo = !showInfo
+                        if (showInfo) showEditor = false
                     }
                     GlassActionSlot(OneUiIcons.Share, "Share") {
                         when {
@@ -555,6 +591,50 @@ private fun PhotoViewerContent(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
+                }
+
+                if (showEditor && decoded != null) {
+                    PhotoEditorStudioPanel(
+                        adjustments = adjustments,
+                        histogram = histogram,
+                        compareOriginal = compareOriginal,
+                        exporting = exporting,
+                        canSave = currentFile != null,
+                        onAdjustmentsChange = { adjustments = it; compareOriginal = false },
+                        onAutoEnhance = {
+                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
+                            scope.launch {
+                                val auto = withContext(Dispatchers.Default) { PhotoEditorEngine.autoEnhance(bmp) }
+                                adjustments = auto
+                                compareOriginal = false
+                                toastMsg = "Auto-enhanced"
+                            }
+                        },
+                        onRotate90 = { rotationDeg = (rotationDeg + 90f) % 360f },
+                        onToggleCompare = { compareOriginal = !compareOriginal },
+                        onReset = { adjustments = PhotoAdjustments(); rotationDeg = 0f; compareOriginal = false },
+                        onSaveCopy = { fmt ->
+                            val bmp = decoded?.bitmap ?: return@PhotoEditorStudioPanel
+                            val file = currentFile ?: return@PhotoEditorStudioPanel
+                            val dir = file.parentFile ?: return@PhotoEditorStudioPanel
+                            exporting = true
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg)
+                                    try {
+                                        PhotoFormatEngine.exportConverted(rendered, file.name, dir, fmt)
+                                    } finally {
+                                        if (rendered !== bmp) rendered.recycle()
+                                    }
+                                }
+                                exporting = false
+                                toastMsg = res.fold(
+                                    onSuccess = { saved -> "Saved ${saved.name}" },
+                                    onFailure = { e -> "Save failed: ${e.message}" },
+                                )
+                            }
+                        },
+                    )
                 }
 
                 if (showInfo && decoded != null) {

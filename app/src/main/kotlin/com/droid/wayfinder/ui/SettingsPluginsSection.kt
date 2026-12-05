@@ -247,6 +247,7 @@ private fun PluginRow(
     val enabled = when (plugin.id) {
         WayfinderPluginRegistry.ID_NOTEPAD -> s.notepadPluginEnabled
         WayfinderPluginRegistry.ID_PHOTO_VIEWER -> s.photoViewerPluginEnabled
+        WayfinderPluginRegistry.ID_VIDEO_PLAYER -> s.videoPlayerPluginEnabled
         WayfinderPluginRegistry.ID_PRIVILEGED -> s.privilegedEnabled
         else -> true
     }
@@ -254,6 +255,7 @@ private fun PluginRow(
     val iconRes = when (plugin.id) {
         WayfinderPluginRegistry.ID_NOTEPAD -> OneUiIcons.Document
         WayfinderPluginRegistry.ID_PHOTO_VIEWER -> OneUiIcons.Gallery
+        WayfinderPluginRegistry.ID_VIDEO_PLAYER -> OneUiIcons.Video
         WayfinderPluginRegistry.ID_STORAGE_ANALYZER -> OneUiIcons.Storage
         WayfinderPluginRegistry.ID_PRIVILEGED -> OneUiIcons.Connections
         else -> OneUiIcons.Settings
@@ -331,6 +333,7 @@ private fun PluginRow(
                         when (plugin.id) {
                             WayfinderPluginRegistry.ID_NOTEPAD -> vm.setNotepadPluginEnabled(checked)
                             WayfinderPluginRegistry.ID_PHOTO_VIEWER -> vm.setPhotoViewerPluginEnabled(checked)
+                            WayfinderPluginRegistry.ID_VIDEO_PLAYER -> vm.setVideoPlayerPluginEnabled(checked)
                             WayfinderPluginRegistry.ID_PRIVILEGED -> vm.setPrivilegedEnabled(checked)
                         }
                     },

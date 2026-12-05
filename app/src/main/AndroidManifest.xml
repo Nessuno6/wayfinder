@@ -192,6 +192,35 @@
         </activity-alias>
 
         <activity
+            android:name=".VideoPlayerActivity"
+            android:label="Wayfinder Video Player"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:launchMode="standard"
+            android:theme="@style/Theme.Wayfinder"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|layoutDirection">
+            <property
+                android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
+                android:value="true" />
+        </activity>
+
+        <!-- Optional Wayfinder Video Player plugin external handler (toggled via Settings → Plugins). -->
+        <activity-alias
+            android:name=".VideoPlayerIntentAlias"
+            android:label="Wayfinder Video Player"
+            android:targetActivity=".VideoPlayerActivity"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
             android:name=".NotepadActivity"
             android:label="Wayfinder Notepad"
             android:exported="false"

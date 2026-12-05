@@ -215,6 +215,11 @@ class Settings(context: Context) {
     var sidebarVisibility: SidebarVisibility
         get() = SidebarVisibility.parse(p.getString("hiddenSidebarModules", null))
         set(v) = p.edit().putString("hiddenSidebarModules", v.serialize()).apply()
+
+    /** Optional Wayfinder Notepad plugin (TXT / Markdown / Code multi-tab editor + Android intent handler). */
+    var notepadPluginEnabled: Boolean
+        get() = p.getBoolean("notepadPluginEnabled", true)
+        set(v) = p.edit().putBoolean("notepadPluginEnabled", v).apply()
 }
 
 fun normalizeColumnOrder(order: List<SortKey>): List<SortKey> {

@@ -163,6 +163,47 @@
         </activity-alias>
 
         <activity
+            android:name=".NotepadActivity"
+            android:label="Wayfinder Notepad"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Wayfinder"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|layoutDirection">
+            <layout
+                android:gravity="center"
+                android:defaultWidth="980dp"
+                android:defaultHeight="760dp"
+                android:minWidth="460dp"
+                android:minHeight="360dp" />
+            <property
+                android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
+                android:value="true" />
+        </activity>
+
+        <!-- Optional Notepad plugin external handler (toggled via Settings → Power tools). -->
+        <activity-alias
+            android:name=".NotepadIntentAlias"
+            android:label="Wayfinder Notepad"
+            android:targetActivity=".NotepadActivity"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/ld+json" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/javascript" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
             android:name=".QuickLookActivity"
             android:exported="false"
             android:resizeableActivity="true"

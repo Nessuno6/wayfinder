@@ -298,6 +298,8 @@ data class AppState(
     val imageTapOpensQuickLook: Boolean = true,
     /** Whether the right-most (active) column in Miller Columns renders as a thumbnail Grid instead of List. */
     val millerLeafGrid: Boolean = false,
+    /** Whether the optional Wayfinder Notepad plugin (TXT / MD / Code) is enabled. */
+    val notepadPluginEnabled: Boolean = true,
 ) {
     /** Tabs currently rendered in the tab strip (excludes [detachedTabId] while torn off mid-drag). */
     val visibleTabs: List<TabState>

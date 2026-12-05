@@ -238,6 +238,12 @@ internal class BrowserNavigationController(private val vm: BrowserViewModel) {
             vm._state.update { it.copy(quickLook = entry.path) }
             return
         }
+        if (!entry.isDir && !newTab && vm._state.value.notepadPluginEnabled &&
+            com.droid.wayfinder.data.NotepadEngine.isNotepadFile(entry.name)
+        ) {
+            vm.launchNotepad(entry.path)
+            return
+        }
         when {
             entry.isDir && newTab -> vm.newTab(entry.path, activate = false)
             entry.isDir -> navigate(entry.path)

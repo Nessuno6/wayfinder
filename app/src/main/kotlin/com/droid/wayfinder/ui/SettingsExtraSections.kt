@@ -346,6 +346,35 @@ fun PowerToolsSettingsSection(vm: BrowserViewModel, s: AppState) {
             }
         }
 
+        // Optional Plugins: Wayfinder Notepad (TXT / Markdown / Code)
+        Text("Optional Plugins", style = OneUi.type.sectionLabel, color = oneUi.onSurfaceVariant, modifier = Modifier.padding(horizontal = 14.dp))
+        Surface(Modifier.fillMaxWidth(), shape = OneUiShapes.Card, color = oneUi.surface, tonalElevation = 0.dp) {
+            Column(Modifier.fillMaxWidth()) {
+                OneUiSwitchRow(
+                    title = "Wayfinder Notepad plugin (TXT / MD / Code)",
+                    subtitle = "Multi-tab Windows 11 Notepad–style editor with Markdown live split preview, Find & Replace, and Android text file handler",
+                    checked = s.notepadPluginEnabled,
+                    onCheckedChange = vm::setNotepadPluginEnabled,
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = { vm.closeSettings(); vm.launchNotepad(null) },
+                        enabled = s.notepadPluginEnabled,
+                        shape = OneUiShapes.Capsule,
+                    ) {
+                        OneUiIcon(OneUiIcons.Document, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Launch Wayfinder Notepad")
+                    }
+                }
+            }
+        }
+
         // Card 2: Privileged Access (Shizuku / Root)
         Text("Privileged Access (Shizuku & Root)", style = OneUi.type.sectionLabel, color = oneUi.onSurfaceVariant, modifier = Modifier.padding(horizontal = 14.dp))
         Surface(Modifier.fillMaxWidth(), shape = OneUiShapes.Card, color = oneUi.surface, tonalElevation = 0.dp) {

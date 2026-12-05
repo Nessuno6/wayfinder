@@ -160,7 +160,9 @@ internal class BrowserStartupController(private val vm: BrowserViewModel) {
             terminal = TerminalState(usePrivileged = settings.terminalDefaultPrivileged),
             imageTapOpensQuickLook = settings.imageTapOpensQuickLook,
             millerLeafGrid = settings.millerLeafGrid,
+            notepadPluginEnabled = settings.notepadPluginEnabled,
         )
+        com.droid.wayfinder.NotepadPluginAlias.sync(vm.app, settings.notepadPluginEnabled)
         vm.privilegedAccess.enabled = settings.privilegedEnabled
         vm.refreshMounts()
         vm.refreshDirectoryIndex()

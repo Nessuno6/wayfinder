@@ -125,13 +125,35 @@ internal class BrowserToolsController(private val vm: BrowserViewModel) {
         }
     }
 
+    fun setNotepadPluginEnabled(enabled: Boolean) {
+        vm.settings.notepadPluginEnabled = enabled
+        vm._state.update { it.copy(notepadPluginEnabled = enabled) }
+        com.droid.wayfinder.NotepadPluginAlias.sync(vm.app, enabled)
+    }
+
+    fun launchNotepad(path: String? = null) {
+        if (path != null && !FsPath.isLocalFile(path)) {
+            vm.showDialog(Dialog.TextEditor(path, readOnly = FsPath.isReadOnly(path)))
+            return
+        }
+        com.droid.wayfinder.NotepadActivity.launch(vm.app, path = path, freeform = true)
+    }
+
     fun openTextEditor(path: String? = null) {
         val target = path ?: vm._state.value.active.selectedEntries(vm._state.value.showHidden).firstOrNull { !it.isDir }?.path
         if (target == null) {
-            vm.toast("Select a file to edit")
+            if (vm._state.value.notepadPluginEnabled) {
+                launchNotepad(null)
+            } else {
+                vm.toast("Select a file to edit")
+            }
             return
         }
-        vm.showDialog(Dialog.TextEditor(target, readOnly = FsPath.isReadOnly(target)))
+        if (vm._state.value.notepadPluginEnabled && FsPath.isLocalFile(target)) {
+            com.droid.wayfinder.NotepadActivity.launch(vm.app, path = target, freeform = true)
+        } else {
+            vm.showDialog(Dialog.TextEditor(target, readOnly = FsPath.isReadOnly(target)))
+        }
     }
 
     suspend fun loadFileText(path: String): Result<String> = withContext(Dispatchers.IO) {

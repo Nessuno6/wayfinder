@@ -448,6 +448,8 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     fun cancelTerminalCommand() = toolsCtl.cancelTerminalCommand()
     fun runTerminalCommand(command: String) = toolsCtl.runTerminalCommand(command)
     fun openTextEditor(path: String? = null) = toolsCtl.openTextEditor(path)
+    fun launchNotepad(path: String? = null) = toolsCtl.launchNotepad(path)
+    fun setNotepadPluginEnabled(enabled: Boolean) = toolsCtl.setNotepadPluginEnabled(enabled)
     suspend fun loadFileText(path: String): Result<String> = toolsCtl.loadFileText(path)
     suspend fun saveFileText(path: String, text: String): Result<Unit> = toolsCtl.saveFileText(path, text)
     fun openStorageAnalyzer(path: String? = null) = toolsCtl.openStorageAnalyzer(path)

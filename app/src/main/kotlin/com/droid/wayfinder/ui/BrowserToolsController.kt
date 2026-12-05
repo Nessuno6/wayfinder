@@ -280,6 +280,29 @@ internal class BrowserToolsController(private val vm: BrowserViewModel) {
         vm._state.update { it.copy(millerLeafGrid = grid) }
     }
 
+    fun checkAllUpdates() {
+        if (vm._state.value.checkingUpdates) return
+        vm._state.update { it.copy(checkingUpdates = true, updateError = null) }
+        vm.viewModelScope.launch(Dispatchers.IO) {
+            val plugins = com.droid.wayfinder.data.WayfinderPluginRegistry.listPlugins(vm.app)
+            GitHubUpdater.checkAllUpdates(vm.app, plugins).fold(
+                onSuccess = { report ->
+                    vm._state.update { it.copy(checkingUpdates = false, updateReport = report, updateError = null) }
+                    if (report.totalUpdatesAvailable > 0) {
+                        vm.toast("${report.totalUpdatesAvailable} update(s) available (v${report.appLatestVersion})")
+                    } else {
+                        vm.toast("Wayfinder and all plugins are up to date")
+                    }
+                },
+                onFailure = { e ->
+                    val msg = e.message ?: "network error"
+                    vm._state.update { it.copy(checkingUpdates = false, updateError = msg) }
+                    vm.toast("Update check failed: $msg")
+                },
+            )
+        }
+    }
+
     fun checkForGitHubUpdates(silent: Boolean = false) {
         if (!silent) vm.toast("Checking GitHub for updates…")
         vm.viewModelScope.launch(Dispatchers.IO) {

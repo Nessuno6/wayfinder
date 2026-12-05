@@ -466,5 +466,6 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     fun setImageTapOpensQuickLook(enabled: Boolean) = toolsCtl.setImageTapOpensQuickLook(enabled)
     fun setMillerLeafGrid(grid: Boolean) = toolsCtl.setMillerLeafGrid(grid)
     fun checkForGitHubUpdates(silent: Boolean = false) = toolsCtl.checkForGitHubUpdates(silent)
+    fun checkAllUpdates() = toolsCtl.checkAllUpdates()
     fun downloadAndInstallUpdate(release: GitHubReleaseInfo) = toolsCtl.downloadAndInstallUpdate(release)
 }

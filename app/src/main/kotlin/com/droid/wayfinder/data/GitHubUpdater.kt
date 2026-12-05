@@ -93,6 +93,102 @@ object GitHubUpdater {
         }
     }
 
+    /**
+     * Checks GitHub Releases for updates to both the main Wayfinder app and all registered plugins
+     * (bundled plugins follow the main Wayfinder release; external plugins also check for dedicated
+     * `plugin-<id>*.apk` assets in the latest release).
+     */
+    fun checkAllUpdates(context: Context, plugins: List<WayfinderPluginInfo>): Result<UnifiedUpdateReport> = runCatching {
+        val installedVer = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.7"
+        val installedMs = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        }.getOrDefault(0L)
+
+        val req = Request.Builder()
+            .url(LATEST_API)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "Wayfinder-OneUI9")
+            .build()
+
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("GitHub API error (${resp.code})")
+            val body = resp.body?.string().orEmpty()
+            val obj = JSONObject(body)
+            val appRelease = parseReleaseJson(body, installedMs)
+                ?: throw IOException("No APK asset found in latest release")
+            val latestVer = appRelease.tag.removePrefix("v").ifBlank { installedVer }
+            val appIsNewer = isVersionNewer(latestVer, installedVer) || appRelease.isNewer
+
+            val assets = obj.optJSONArray("assets")
+            val pluginEntries = plugins.map { plugin ->
+                // Check if the release ships a standalone plugin APK asset (e.g. wayfinder-plugin-notepad.apk)
+                var pluginRelease: GitHubReleaseInfo? = null
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val a = assets.optJSONObject(i) ?: continue
+                        val name = a.optString("name")
+                        if (name.endsWith(".apk", ignoreCase = true) &&
+                            name.contains("plugin", ignoreCase = true) &&
+                            name.contains(plugin.id, ignoreCase = true)
+                        ) {
+                            val url = a.optString("browser_download_url").takeIf { it.startsWith("https://") }
+                            if (url != null) {
+                                pluginRelease = appRelease.copy(
+                                    apkName = name,
+                                    apkUrl = url,
+                                    apkSizeBytes = a.optLong("size", 0L).coerceAtLeast(0L),
+                                )
+                                break
+                            }
+                        }
+                    }
+                }
+                val pluginNewer = if (plugin.kind == PluginKind.Bundled) {
+                    appIsNewer
+                } else {
+                    pluginRelease != null && isVersionNewer(latestVer, plugin.version)
+                }
+                PluginUpdateEntry(
+                    pluginId = plugin.id,
+                    name = plugin.name,
+                    installedVersion = plugin.version,
+                    latestVersion = latestVer,
+                    updateAvailable = pluginNewer,
+                    release = pluginRelease ?: if (pluginNewer) appRelease else null,
+                    note = if (plugin.kind == PluginKind.Bundled) {
+                        if (pluginNewer) "Updated with Wayfinder v$latestVer" else "Up to date"
+                    } else {
+                        if (pluginNewer) "Update available (v$latestVer)" else "Up to date"
+                    },
+                )
+            }
+
+            UnifiedUpdateReport(
+                checkedAtMs = System.currentTimeMillis(),
+                appInstalledVersion = installedVer,
+                appLatestVersion = latestVer,
+                appRelease = appRelease,
+                appUpdateAvailable = appIsNewer,
+                pluginUpdates = pluginEntries,
+            )
+        }
+    }
+
+    internal fun isVersionNewer(candidate: String, installed: String): Boolean {
+        val cParts = candidate.removePrefix("v").split('.').mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
+        val iParts = installed.removePrefix("v").split('.').mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
+        if (cParts.isEmpty() || iParts.isEmpty()) return false
+        val len = maxOf(cParts.size, iParts.size)
+        for (idx in 0 until len) {
+            val c = cParts.getOrElse(idx) { 0 }
+            val i = iParts.getOrElse(idx) { 0 }
+            if (c != i) return c > i
+        }
+        return false
+    }
+
     fun downloadApk(
         context: Context,
         release: GitHubReleaseInfo,

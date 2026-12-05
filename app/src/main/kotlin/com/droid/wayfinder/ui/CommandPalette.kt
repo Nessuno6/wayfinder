@@ -474,7 +474,7 @@ fun CommandPalette(
     ) {
         Surface(
             Modifier.padding(top = 72.dp, start = 24.dp, end = 24.dp).widthIn(max = 640.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerHigh, shadowElevation = 12.dp,
+            shape = com.droid.wayfinder.ui.theme.rememberDevicePopupShape(), color = cs.surfaceContainerHigh, shadowElevation = 12.dp,
         ) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {

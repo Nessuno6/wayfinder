@@ -300,6 +300,12 @@ data class AppState(
     val millerLeafGrid: Boolean = false,
     /** Whether the optional Wayfinder Notepad plugin (TXT / MD / Code) is enabled. */
     val notepadPluginEnabled: Boolean = true,
+    /** True while checking GitHub Releases for main app + plugin updates. */
+    val checkingUpdates: Boolean = false,
+    /** Latest unified update check report for Wayfinder + plugins, if checked in this session. */
+    val updateReport: com.droid.wayfinder.data.UnifiedUpdateReport? = null,
+    /** Last update check error message, if any. */
+    val updateError: String? = null,
 ) {
     /** Tabs currently rendered in the tab strip (excludes [detachedTabId] while torn off mid-drag). */
     val visibleTabs: List<TabState>

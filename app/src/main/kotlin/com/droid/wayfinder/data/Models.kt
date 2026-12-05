@@ -90,6 +90,7 @@ data class SidebarVisibility(
 
 enum class SettingsSection {
     Integrations,
+    Plugins,
     Appearance,
     FilesAndView,
     Shortcuts,

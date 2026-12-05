@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.core.view.WindowCompat
 import com.droid.wayfinder.data.FsPath
 import com.droid.wayfinder.data.LineEnding
@@ -365,7 +366,12 @@ class NotepadActivity : ComponentActivity() {
                     onCloseWindow = { finish() },
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.systemBars),
+                        .windowInsetsPadding(WindowInsets.systemBars)
+                        .let { mod ->
+                            if (isInMultiWindowMode) {
+                                mod.then(androidx.compose.ui.Modifier.clip(com.droid.wayfinder.ui.theme.rememberDevicePopupShape()))
+                            } else mod
+                        },
                 )
             }
         }

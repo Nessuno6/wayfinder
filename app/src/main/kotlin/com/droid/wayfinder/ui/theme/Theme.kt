@@ -126,11 +126,13 @@ private val AppShapes = Shapes(
 fun WayfinderTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val oneUiColors = if (dark) OneUiDarkColors else OneUiLightColors
     val scheme = if (dark) DarkScheme else LightScheme
+    val devicePopupShape = rememberDevicePopupShape()
+    val dynamicShapes = AppShapes.copy(extraLarge = devicePopupShape)
     CompositionLocalProvider(
         LocalOneUiColors provides oneUiColors,
         LocalOneUiType provides OneUiTypography,
     ) {
-        MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes) {
+        MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = dynamicShapes) {
             CompositionLocalProvider(
                 LocalContentColor provides oneUiColors.onSurface,
                 LocalIsDarkTheme provides dark,

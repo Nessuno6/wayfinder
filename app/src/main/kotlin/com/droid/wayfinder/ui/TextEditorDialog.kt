@@ -98,7 +98,7 @@ fun TextEditorDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 32.dp, vertical = 24.dp),
-            shape = OneUiShapes.Panel,
+            shape = com.droid.wayfinder.ui.theme.rememberDevicePopupShape(),
             color = OneUi.colors.surface,
             shadowElevation = if (OneUi.colors.isDark) 0.dp else 12.dp,
         ) {

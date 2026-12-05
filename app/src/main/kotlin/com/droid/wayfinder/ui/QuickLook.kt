@@ -122,7 +122,7 @@ fun QuickLook(vm: BrowserViewModel, s: AppState) {
             Modifier.fillMaxSize().padding(horizontal = hPad, vertical = vPad)
                 .focusProperties { canFocus = false }
                 .clickable(noRipple, indication = null) {},
-            shape = if (compact) com.droid.wayfinder.ui.theme.OneUiShapes.Card else com.droid.wayfinder.ui.theme.OneUiShapes.Panel, color = com.droid.wayfinder.ui.theme.OneUi.colors.surface, shadowElevation = 12.dp,
+            shape = com.droid.wayfinder.ui.theme.rememberDevicePopupShape(), color = com.droid.wayfinder.ui.theme.OneUi.colors.surface, shadowElevation = 12.dp,
         ) {
             Column(Modifier.fillMaxSize()) {
                 Header(vm, entry)

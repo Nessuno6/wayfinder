@@ -106,6 +106,7 @@ private const val PRIVACY_POLICY_URL = "https://parijat-star.github.io/wayfinder
 @Composable
 private fun SettingsSection.label(): String = when (this) {
     SettingsSection.Integrations -> stringResource(R.string.settings_section_integrations)
+    SettingsSection.Plugins -> "Plugins"
     SettingsSection.Appearance -> stringResource(R.string.settings_section_appearance)
     SettingsSection.FilesAndView -> stringResource(R.string.settings_section_files_view)
     SettingsSection.Shortcuts -> "Keyboard shortcuts"
@@ -114,7 +115,8 @@ private fun SettingsSection.label(): String = when (this) {
 }
 
 private fun SettingsSection.icon(): ImageVector = when (this) {
-    SettingsSection.Integrations -> Icons.Outlined.Extension
+    SettingsSection.Integrations -> Icons.Outlined.Dns
+    SettingsSection.Plugins -> Icons.Outlined.Extension
     SettingsSection.Appearance -> Icons.Outlined.Contrast
     SettingsSection.FilesAndView -> Icons.Outlined.ViewHeadline
     SettingsSection.Shortcuts -> Icons.Outlined.Keyboard
@@ -155,7 +157,7 @@ fun SettingsDialog(
                         .widthIn(max = 840.dp)
                         .fillMaxWidth(0.92f)
                         .heightIn(min = 460.dp, max = 660.dp),
-                    shape = com.droid.wayfinder.ui.theme.OneUiShapes.Panel,
+                    shape = com.droid.wayfinder.ui.theme.rememberDevicePopupShape(),
                     color = com.droid.wayfinder.ui.theme.OneUi.colors.background,
                     tonalElevation = 0.dp,
                     border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
@@ -323,6 +325,7 @@ private fun SettingsSectionBody(
 ) {
     when (section) {
         SettingsSection.Integrations -> IntegrationsSettingsContent(vm, s)
+        SettingsSection.Plugins -> PluginsSettingsSection(vm, s)
         SettingsSection.Appearance -> AppearanceSettingsContent(vm, s, hasDesktopCaption)
         SettingsSection.FilesAndView -> FilesAndViewSettingsContent(vm, s)
         SettingsSection.Shortcuts -> ShortcutsSettingsSection(vm, s)
@@ -847,6 +850,8 @@ private fun SystemAndAboutSettingsContent(vm: BrowserViewModel, s: AppState) {
             }
         }
     }
+
+    SoftwareUpdateCard(vm = vm, s = s)
 
     SettingsCard(title = "System & prompts") {
         SettingsToggleRow(

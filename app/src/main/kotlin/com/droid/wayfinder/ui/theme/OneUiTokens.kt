@@ -4,16 +4,22 @@
 
 package com.droid.wayfinder.ui.theme
 
+import android.os.Build
+import android.view.RoundedCorner
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -120,6 +126,32 @@ object OneUiShapes {
     val Thumb = RoundedCornerShape(12.dp)
     val Mini = RoundedCornerShape(8.dp)
 }
+
+/**
+ * Resolves the hardware display corner radius via Android 12+ `WindowInsets.getRoundedCorner()`
+ * so popup, modal, and freeform windows always match the physical corner radius of the device.
+ */
+@Composable
+fun rememberDeviceCornerRadius(fallback: Dp = 28.dp): Dp {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    return remember(view, density, fallback) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val insets = view.rootWindowInsets
+            val px = insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius
+                ?: insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius
+                ?: insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius
+                ?: 0
+            if (px > 0) with(density) { px.toDp() }.coerceIn(14.dp, 48.dp) else fallback
+        } else {
+            fallback
+        }
+    }
+}
+
+@Composable
+fun rememberDevicePopupShape(fallback: Dp = 28.dp): RoundedCornerShape =
+    RoundedCornerShape(rememberDeviceCornerRadius(fallback))
 
 object OneUiDimens {
     val PageMargin = 10.dp

@@ -99,7 +99,7 @@ fun StorageAnalyzerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = OneUiShapes.Panel,
+        shape = com.droid.wayfinder.ui.theme.rememberDevicePopupShape(),
         containerColor = OneUi.colors.surface,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 680.dp).fillMaxWidth(),

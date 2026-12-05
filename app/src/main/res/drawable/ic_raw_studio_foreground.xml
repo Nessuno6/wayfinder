@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft outer lens shadow -->
+    <path
+        android:fillColor="#33000000"
+        android:pathData="M54,28 A27,27 0 1,0 54,82 A27,27 0 1,0 54,28 Z" />
+
+    <!-- Outer One UI luminous glass lens ring -->
+    <path android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z M54,34.5 A19.5,19.5 0 1,1 54,73.5 A19.5,19.5 0 1,1 54,34.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="28"
+                android:endX="76"
+                android:endY="80">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFD6E6FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Translucent inner aperture iris disc -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M54,36.5 A17.5,17.5 0 1,0 54,71.5 A17.5,17.5 0 1,0 54,36.5 Z" />
+
+    <!-- 6-blade geometric One UI aperture petals -->
+    <path
+        android:strokeColor="#E6FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M46,38.5 L59,45.5 M62,38.5 L61.5,53 M69,50 L56.5,58.5 M62,69.5 L49,62.5 M46,69.5 L46.5,55 M39,58 L51.5,49.5" />
+
+    <!-- HDR Prism Core (golden-amber to cyan-blue gradient orb) -->
+    <path android:pathData="M54,46.5 A7.5,7.5 0 1,0 54,61.5 A7.5,7.5 0 1,0 54,46.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="47"
+                android:startY="47"
+                android:endX="61"
+                android:endY="61">
+                <item android:color="#FFFFC845" android:offset="0.0" />
+                <item android:color="#FFFF8C2E" android:offset="0.48" />
+                <item android:color="#FF47E5FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Specular lens highlight glint -->
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M50.8,49.6 A2.1,2.1 0 1,0 50.8,53.8 A2.1,2.1 0 1,0 50.8,49.6 Z" />
+</vector>

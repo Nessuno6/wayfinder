@@ -1,6 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M0,0h108v108h-108z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Samsung One UI 9 My Files signature warm golden-amber diagonal gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="14"
+                android:startY="10"
+                android:endX="96"
+                android:endY="98">
+                <item android:color="#FFFFC43D" android:offset="0.0" />
+                <item android:color="#FFF7921E" android:offset="0.52" />
+                <item android:color="#FFE36C08" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft One UI top-left ambient light sheen -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="28"
+                android:centerY="24"
+                android:gradientRadius="68">
+                <item android:color="#44FFF5D6" android:offset="0.0" />
+                <item android:color="#00FFF5D6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

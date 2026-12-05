@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Samsung One UI 9 Expert RAW / Pro Studio deep obsidian-cobalt gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="12"
+                android:startY="10"
+                android:endX="96"
+                android:endY="98">
+                <item android:color="#FF293B66" android:offset="0.0" />
+                <item android:color="#FF161D30" android:offset="0.55" />
+                <item android:color="#FF0C0F18" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Subtle HDR cyan-amber ambient glow -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="30"
+                android:centerY="28"
+                android:gradientRadius="62">
+                <item android:color="#404DA6FF" android:offset="0.0" />
+                <item android:color="#004DA6FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

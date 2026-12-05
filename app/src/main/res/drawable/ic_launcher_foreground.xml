@@ -1,9 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- back panel (dark orange) -->
-    <path android:fillColor="#FFE8710A" android:pathData="M30,34h17l6,6h25a4,4 0 0 1 4,4v32a4,4 0 0 1 -4,4h-48a4,4 0 0 1 -4,-4v-38a4,4 0 0 1 4,-4z" />
-    <!-- front panel (light orange) -->
-    <path android:fillColor="#FFFA9B3D" android:pathData="M30,46h48a4,4 0 0 1 4,4v26a4,4 0 0 1 -4,4h-48a4,4 0 0 1 -4,-4v-26a4,4 0 0 1 4,-4z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft drop shadow under One UI folder -->
+    <path
+        android:fillColor="#247A3200"
+        android:pathData="M29,43 C29,37.5 33.5,33 39,33 L49.5,33 C52,33 54.2,34.2 55.6,36.2 L57.4,38.8 C58.3,40 59.7,40.7 61.2,40.7 L71,40.7 C76.5,40.7 81,45.2 81,50.7 L81,70 C81,75.5 76.5,80 71,80 L39,80 C33.5,80 29,75.5 29,70 Z" />
+
+    <!-- Back folder tab (soft cream-white One UI depth layer) -->
+    <path
+        android:fillColor="#FFE9C7"
+        android:pathData="M27,40.5 C27,35 31.5,30.5 37,30.5 L47.8,30.5 C50.5,30.5 52.9,31.8 54.4,34 L56.4,36.8 C57.3,38.1 58.8,38.8 60.4,38.8 L71,38.8 C76.5,38.8 81,43.3 81,48.8 L81,66.5 C81,72 76.5,76.5 71,76.5 L37,76.5 C31.5,76.5 27,72 27,66.5 Z" />
+
+    <!-- Front One UI rounded folder body (pure luminous white with subtle vertical gradient) -->
+    <path android:pathData="M27,48.5 C27,43.5 31,39.5 36,39.5 L72,39.5 C77,39.5 81,43.5 81,48.5 L81,67.5 C81,73 76.5,77.5 71,77.5 L37,77.5 C31.5,77.5 27,73 27,67.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="39.5"
+                android:endX="54"
+                android:endY="77.5">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFFFF3E0" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Wayfinder compass-diamond glyph embossed in warm amber on the folder face -->
+    <path
+        android:fillColor="#F08314"
+        android:pathData="M54,49.5 L57.2,56.2 L64,58.5 L57.2,60.8 L54,67.5 L50.8,60.8 L44,58.5 L50.8,56.2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,55.8 A2.7,2.7 0 1,0 54,61.2 A2.7,2.7 0 1,0 54,55.8 Z" />
 </vector>

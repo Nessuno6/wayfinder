@@ -166,6 +166,8 @@
         <activity
             android:name=".PhotoViewerActivity"
             android:label="RAW Studio"
+            android:icon="@mipmap/ic_raw_studio_launcher"
+            android:roundIcon="@mipmap/ic_raw_studio_launcher_round"
             android:exported="false"
             android:colorMode="hdr"
             android:taskAffinity="com.droid.wayfinder.rawstudio"
@@ -182,6 +184,8 @@
         <activity-alias
             android:name=".PhotoStudioLauncherAlias"
             android:label="RAW Studio"
+            android:icon="@mipmap/ic_raw_studio_launcher"
+            android:roundIcon="@mipmap/ic_raw_studio_launcher_round"
             android:targetActivity=".PhotoViewerActivity"
             android:exported="true"
             android:enabled="true">
@@ -194,7 +198,9 @@
         <!-- Optional Wayfinder Photos plugin external handler (toggled via Settings → Plugins). -->
         <activity-alias
             android:name=".PhotoViewerIntentAlias"
-            android:label="Wayfinder Photos"
+            android:label="RAW Studio"
+            android:icon="@mipmap/ic_raw_studio_launcher"
+            android:roundIcon="@mipmap/ic_raw_studio_launcher_round"
             android:targetActivity=".PhotoViewerActivity"
             android:exported="true"
             android:enabled="true">

@@ -143,7 +143,7 @@ enum class FileKind(val label: String) {
     companion object {
         private val map: Map<String, FileKind> = buildMap {
             fun add(kind: FileKind, vararg exts: String) = exts.forEach { put(it, kind) }
-            add(Image, "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "svg")
+            add(Image, "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "hif", "avif", "svg", "tif", "tiff", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", "pef", "srw")
             add(Video, "mp4", "mkv", "mov", "avi", "webm", "3gp", "m4v", "ts")
             add(Audio, "mp3", "wav", "flac", "ogg", "m4a", "aac", "opus", "amr")
             add(Pdf, "pdf")

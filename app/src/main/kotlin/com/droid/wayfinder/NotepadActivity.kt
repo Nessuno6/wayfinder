@@ -62,11 +62,13 @@ class NotepadActivity : ComponentActivity() {
         private val nextTabIdGen = AtomicLong(1L)
 
         fun launch(ctx: Context, path: String? = null, freeform: Boolean = true) {
+            val isLargeScreen = ctx.resources.configuration.smallestScreenWidthDp >= 600
+            val useFreeform = freeform && isLargeScreen
             val intent = Intent(ctx, NotepadActivity::class.java).apply {
                 if (!path.isNullOrBlank()) putExtra(EXTRA_NOTEPAD_PATH, path)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (freeform) {
+            if (useFreeform) {
                 val opts = ActivityOptions.makeBasic()
                 runCatching {
                     val m = ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)

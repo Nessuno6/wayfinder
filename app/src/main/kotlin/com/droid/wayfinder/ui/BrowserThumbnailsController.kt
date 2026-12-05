@@ -51,7 +51,18 @@ internal class BrowserThumbnailsController(private val vm: BrowserViewModel) {
         if (!canThumbnail(e)) return null
         return withContext(Dispatchers.IO) {
             if (FsPath.isLocalFile(e.path)) {
-                return@withContext File(e.path).takeIf { vm.isSafeLocalRegularFile(e) }
+                val local = File(e.path).takeIf { vm.isSafeLocalRegularFile(e) } ?: return@withContext null
+                if (com.droid.wayfinder.data.PhotoFormatEngine.isRawPhoto(e.name)) {
+                    return@withContext thumbSlots.withPermit {
+                        com.droid.wayfinder.data.PhotoFormatEngine.getOrCreateLowResThumbnail(
+                            context = vm.app,
+                            sourceFile = local,
+                            modifiedMs = e.modified,
+                            targetPx = 128,
+                        )
+                    }
+                }
+                return@withContext local
             }
             val ext = e.extension.lowercase().filter { it.isLetterOrDigit() }.take(8).ifEmpty { "bin" }
             val dir = File(vm.app.cacheDir, BrowserViewModel.THUMBS_DIR)

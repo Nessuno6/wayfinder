@@ -170,12 +170,6 @@
             android:launchMode="standard"
             android:theme="@style/Theme.Wayfinder"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|layoutDirection">
-            <layout
-                android:gravity="center"
-                android:defaultWidth="1040dp"
-                android:defaultHeight="780dp"
-                android:minWidth="420dp"
-                android:minHeight="340dp" />
             <property
                 android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
                 android:value="true" />
@@ -206,12 +200,6 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Wayfinder"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|layoutDirection">
-            <layout
-                android:gravity="center"
-                android:defaultWidth="980dp"
-                android:defaultHeight="760dp"
-                android:minWidth="460dp"
-                android:minHeight="360dp" />
             <property
                 android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI"
                 android:value="true" />

@@ -106,11 +106,13 @@ class PhotoViewerActivity : ComponentActivity() {
         private val cascadeCounter = AtomicInteger(0)
 
         fun launch(ctx: Context, path: String, freeform: Boolean = false) {
+            val isLargeScreen = ctx.resources.configuration.smallestScreenWidthDp >= 600
+            val useFreeform = freeform && isLargeScreen
             val intent = Intent(ctx, PhotoViewerActivity::class.java).apply {
                 putExtra(EXTRA_PHOTO_PATH, path)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (freeform) {
+            if (useFreeform) {
                 val opts = ActivityOptions.makeBasic()
                 runCatching {
                     val m = ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
@@ -299,7 +301,8 @@ private fun PhotoViewerContent(
             }
         }
 
-    Box(rootMod) {
+    androidx.compose.foundation.layout.BoxWithConstraints(rootMod) {
+        val isNarrowPhone = maxWidth < 520.dp
         // Main Photo Canvas with pinch-to-zoom, pan, and double-tap zoom
         Box(
             modifier = Modifier
@@ -430,7 +433,7 @@ private fun PhotoViewerContent(
                     }
                 }
 
-                // Action glass pill (Rotate, Convert, Info, Share)
+                // Action glass pill (compact on phone: Info + Share; wide: Rotate + Convert + Info + Share)
                 Row(
                     modifier = Modifier
                         .height(46.dp)
@@ -440,33 +443,35 @@ private fun PhotoViewerContent(
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassActionSlot(OneUiIcons.Refresh, "Rotate 90°") {
-                        rotationDeg = (rotationDeg + 90f) % 360f
-                    }
-                    if (currentFile != null && decoded != null) {
-                        Box {
-                            GlassActionSlot(OneUiIcons.Download, "Convert / Export") {
-                                exportMenuOpen = true
-                            }
-                            DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
-                                PhotoExportFormat.entries.forEach { fmt ->
-                                    DropdownMenuItem(
-                                        text = { Text("Save copy as ${fmt.label}") },
-                                        onClick = {
-                                            exportMenuOpen = false
-                                            val bmp = decoded?.bitmap ?: return@DropdownMenuItem
-                                            val dir = currentFile.parentFile ?: return@DropdownMenuItem
-                                            scope.launch {
-                                                val res = withContext(Dispatchers.IO) {
-                                                    PhotoFormatEngine.exportConverted(bmp, currentFile.name, dir, fmt)
+                    if (!isNarrowPhone) {
+                        GlassActionSlot(OneUiIcons.Refresh, "Rotate 90°") {
+                            rotationDeg = (rotationDeg + 90f) % 360f
+                        }
+                        if (currentFile != null && decoded != null) {
+                            Box {
+                                GlassActionSlot(OneUiIcons.Download, "Convert / Export") {
+                                    exportMenuOpen = true
+                                }
+                                DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                                    PhotoExportFormat.entries.forEach { fmt ->
+                                        DropdownMenuItem(
+                                            text = { Text("Save copy as ${fmt.label}") },
+                                            onClick = {
+                                                exportMenuOpen = false
+                                                val bmp = decoded?.bitmap ?: return@DropdownMenuItem
+                                                val dir = currentFile.parentFile ?: return@DropdownMenuItem
+                                                scope.launch {
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        PhotoFormatEngine.exportConverted(bmp, currentFile.name, dir, fmt)
+                                                    }
+                                                    toastMsg = res.fold(
+                                                        onSuccess = { saved -> "Saved ${saved.name}" },
+                                                        onFailure = { e -> "Export failed: ${e.message}" },
+                                                    )
                                                 }
-                                                toastMsg = res.fold(
-                                                    onSuccess = { saved -> "Saved ${saved.name}" },
-                                                    onFailure = { e -> "Export failed: ${e.message}" },
-                                                )
-                                            }
-                                        },
-                                    )
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -518,7 +523,7 @@ private fun PhotoViewerContent(
                     ExifGlassCard(meta = decoded!!.metadata, usedPreview = decoded!!.usedEmbeddedPreview)
                 }
 
-                // Bottom navigation / zoom glass pill
+                // Bottom navigation / zoom glass pill (includes Rotate + Convert on narrow phones)
                 Row(
                     modifier = Modifier
                         .height(48.dp)
@@ -527,10 +532,43 @@ private fun PhotoViewerContent(
                         .border(1.dp, Color(0x28FFFFFF), OneUiShapes.Capsule)
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (siblings.size > 1) {
                         GlassActionSlot(OneUiIcons.Back, "Previous photo") { step(-1) }
+                    }
+                    if (isNarrowPhone) {
+                        GlassActionSlot(OneUiIcons.Refresh, "Rotate 90°") {
+                            rotationDeg = (rotationDeg + 90f) % 360f
+                        }
+                        if (currentFile != null && decoded != null) {
+                            Box {
+                                GlassActionSlot(OneUiIcons.Download, "Convert / Export") {
+                                    exportMenuOpen = true
+                                }
+                                DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                                    PhotoExportFormat.entries.forEach { fmt ->
+                                        DropdownMenuItem(
+                                            text = { Text("Save copy as ${fmt.label}") },
+                                            onClick = {
+                                                exportMenuOpen = false
+                                                val bmp = decoded?.bitmap ?: return@DropdownMenuItem
+                                                val dir = currentFile.parentFile ?: return@DropdownMenuItem
+                                                scope.launch {
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        PhotoFormatEngine.exportConverted(bmp, currentFile.name, dir, fmt)
+                                                    }
+                                                    toastMsg = res.fold(
+                                                        onSuccess = { saved -> "Saved ${saved.name}" },
+                                                        onFailure = { e -> "Export failed: ${e.message}" },
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     Text(
                         text = "${(scale * 100).toInt()}%",
@@ -539,7 +577,7 @@ private fun PhotoViewerContent(
                         modifier = Modifier
                             .clip(OneUiShapes.Capsule)
                             .clickable { scale = 1f; offset = Offset.Zero }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                     )
                     if (siblings.size > 1) {
                         GlassActionSlot(OneUiIcons.Forward, "Next photo") { step(1) }

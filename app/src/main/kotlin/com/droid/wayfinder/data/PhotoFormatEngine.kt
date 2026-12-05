@@ -192,6 +192,70 @@ object PhotoFormatEngine {
         DecodedPhoto(finalBitmap, meta, usedEmbeddedPreview = usedPreview)
     }
 
+    /**
+     * Extracts and caches an ultra-low-res JPEG thumbnail (default 128px) for DNG and Camera RAW files
+     * so file lists and grids display real photo previews at 60fps with minimal memory.
+     * Uses the embedded EXIF thumbnail first (~2ms), falling back to a downsampled ImageDecoder pass.
+     */
+    fun getOrCreateLowResThumbnail(
+        context: Context,
+        sourceFile: File,
+        modifiedMs: Long,
+        targetPx: Int = 128,
+    ): File? {
+        val cacheDir = File(context.cacheDir, "raw_thumbs").apply { mkdirs() }
+        val key = "${sourceFile.absolutePath.hashCode().toUInt().toString(16)}_${sourceFile.length()}_$modifiedMs.jpg"
+        val cached = File(cacheDir, key)
+        if (cached.isFile && cached.length() > 0L) return cached
+
+        val exif = runCatching { ExifInterface(sourceFile.absolutePath) }.getOrNull()
+        var bmp: Bitmap? = runCatching {
+            exif?.thumbnailBitmap?.let { applyExifOrientation(it, exif) }
+        }.getOrNull()
+
+        if (bmp == null) {
+            bmp = runCatching {
+                val src = ImageDecoder.createSource(sourceFile)
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width.coerceAtLeast(1)
+                    val h = info.size.height.coerceAtLeast(1)
+                    val scale = targetPx.toFloat() / max(w, h).toFloat()
+                    decoder.setTargetSize(
+                        (w * scale).roundToInt().coerceAtLeast(1),
+                        (h * scale).roundToInt().coerceAtLeast(1),
+                    )
+                }
+            }.getOrNull()
+        }
+
+        val finalBmp = bmp ?: return null
+        return runCatching {
+            val scaled = if (max(finalBmp.width, finalBmp.height) > targetPx) {
+                val scale = targetPx.toFloat() / max(finalBmp.width, finalBmp.height).toFloat()
+                Bitmap.createScaledBitmap(
+                    finalBmp,
+                    (finalBmp.width * scale).roundToInt().coerceAtLeast(1),
+                    (finalBmp.height * scale).roundToInt().coerceAtLeast(1),
+                    true,
+                )
+            } else finalBmp
+
+            val tmp = File(cacheDir, "$key.tmp")
+            FileOutputStream(tmp).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                out.flush()
+            }
+            if (scaled !== finalBmp) scaled.recycle()
+            finalBmp.recycle()
+            if (!tmp.renameTo(cached)) {
+                tmp.copyTo(cached, overwrite = true)
+                tmp.delete()
+            }
+            cached
+        }.getOrNull()
+    }
+
     /** Converts and saves [bitmap] into [targetDir] as PNG, JPEG, or WebP, returning the new [File]. */
     fun exportConverted(
         bitmap: Bitmap,

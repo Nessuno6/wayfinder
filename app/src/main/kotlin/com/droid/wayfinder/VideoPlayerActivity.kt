@@ -137,6 +137,7 @@ import com.droid.wayfinder.data.VideoTrackOption
 import com.droid.wayfinder.data.WayfinderHandoff
 import com.droid.wayfinder.ui.OneUiIcon
 import com.droid.wayfinder.ui.OneUiIcons
+import com.droid.wayfinder.ui.VideoPlayerGalleryHome
 import com.droid.wayfinder.ui.theme.OneUiShapes
 import com.droid.wayfinder.ui.theme.WayfinderTheme
 import com.droid.wayfinder.ui.theme.rememberDevicePopupShape
@@ -271,7 +272,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 }
 
                 if (selectedPath == null && selectedUri == null) {
-                    VideoPlayerStandaloneHome(
+                    VideoPlayerGalleryHome(
                         onPickVideo = { openVideoLauncher.launch(arrayOf("video/*")) },
                         onSelectLocalVideo = { file ->
                             selectedPath = file.absolutePath

@@ -44,9 +44,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -632,10 +635,31 @@ private enum class NotepadHomeFilter(val label: String) {
     Code("Code"),
 }
 
+private enum class NotepadGroupBy(val label: String) {
+    Day("By Day"),
+    Month("By Month"),
+    Folder("By Folder"),
+    FileType("By File Type"),
+    None("No Grouping"),
+}
+
+private enum class NotepadSortBy(val label: String) {
+    DateNewest("Date (Newest)"),
+    DateOldest("Date (Oldest)"),
+    NameAsc("Name (A–Z)"),
+    SizeLargest("Size (Largest)"),
+}
+
+private data class NotepadSection(
+    val key: String,
+    val title: String,
+    val files: List<File>,
+)
+
 /**
  * Standalone One UI 9 Notepad Home screen shown when launched directly from the Android App Drawer ("Notepad").
- * Offers 1-tap New Note (.txt), New Markdown (.md), Open File picker, and a filterable list of recent
- * text / Markdown / code files across Documents and Download.
+ * Offers 1-tap New Note (.txt), New Markdown (.md), Folder selector (`Notepad ▾`), Group & Sort menu,
+ * and a filterable, sectioned list of recent text / Markdown / code files.
  */
 @Composable
 private fun NotepadStandaloneHome(
@@ -649,6 +673,11 @@ private fun NotepadStandaloneHome(
     var recentFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var filter by remember { mutableStateOf(NotepadHomeFilter.All) }
+    var selectedFolderPath by remember { mutableStateOf<String?>(null) }
+    var groupBy by remember { mutableStateOf(NotepadGroupBy.Day) }
+    var sortBy by remember { mutableStateOf(NotepadSortBy.DateNewest) }
+    var folderMenuOpen by remember { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val found = withContext(Dispatchers.IO) {
@@ -666,19 +695,64 @@ private fun NotepadStandaloneHome(
                 }
                 .distinctBy { it.absolutePath }
                 .sortedByDescending { it.lastModified() }
-                .take(100)
+                .take(250)
         }
         recentFiles = found
         loading = false
     }
 
-    val displayed = remember(recentFiles, filter) {
-        when (filter) {
-            NotepadHomeFilter.All -> recentFiles
-            NotepadHomeFilter.Markdown -> recentFiles.filter { NotepadEngine.isMarkdownFile(it.name) }
-            NotepadHomeFilter.Text -> recentFiles.filter { it.extension.lowercase() in setOf("txt", "log", "csv", "ini", "cfg", "conf") }
-            NotepadHomeFilter.Code -> recentFiles.filter {
-                !NotepadEngine.isMarkdownFile(it.name) && it.extension.lowercase() !in setOf("txt", "log", "csv", "ini", "cfg", "conf")
+    val folders = remember(recentFiles) {
+        recentFiles.groupBy { it.parentFile?.absolutePath ?: "" }
+            .filterKeys { it.isNotEmpty() }
+            .map { (path, list) -> Triple(path, File(path).name, list.size) }
+            .sortedByDescending { it.third }
+    }
+
+    val activeFolderLabel = remember(selectedFolderPath, folders) {
+        if (selectedFolderPath == null) "Notepad"
+        else folders.firstOrNull { it.first == selectedFolderPath }?.second ?: "Folder"
+    }
+
+    val sections = remember(recentFiles, filter, selectedFolderPath, groupBy, sortBy) {
+        val filtered = recentFiles.asSequence()
+            .filter { selectedFolderPath == null || it.parentFile?.absolutePath == selectedFolderPath }
+            .filter { file ->
+                when (filter) {
+                    NotepadHomeFilter.All -> true
+                    NotepadHomeFilter.Markdown -> NotepadEngine.isMarkdownFile(file.name)
+                    NotepadHomeFilter.Text -> file.extension.lowercase() in setOf("txt", "log", "csv", "ini", "cfg", "conf")
+                    NotepadHomeFilter.Code -> !NotepadEngine.isMarkdownFile(file.name) &&
+                        file.extension.lowercase() !in setOf("txt", "log", "csv", "ini", "cfg", "conf")
+                }
+            }
+            .toList()
+
+        val sorted = when (sortBy) {
+            NotepadSortBy.DateNewest -> filtered.sortedByDescending { it.lastModified() }
+            NotepadSortBy.DateOldest -> filtered.sortedBy { it.lastModified() }
+            NotepadSortBy.NameAsc -> filtered.sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
+            NotepadSortBy.SizeLargest -> filtered.sortedByDescending { it.length() }
+        }
+        if (sorted.isEmpty()) emptyList()
+        else when (groupBy) {
+            NotepadGroupBy.None -> listOf(NotepadSection("all", "", sorted))
+            NotepadGroupBy.Day -> {
+                val fmt = java.text.SimpleDateFormat("MMMM d, yyyy", java.util.Locale.getDefault())
+                sorted.groupBy { fmt.format(java.util.Date(it.lastModified())) }
+                    .map { (lbl, list) -> NotepadSection("day_$lbl", lbl, list) }
+            }
+            NotepadGroupBy.Month -> {
+                val fmt = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault())
+                sorted.groupBy { fmt.format(java.util.Date(it.lastModified())) }
+                    .map { (lbl, list) -> NotepadSection("mon_$lbl", lbl, list) }
+            }
+            NotepadGroupBy.Folder -> {
+                sorted.groupBy { it.parentFile?.name ?: "Device" }
+                    .map { (lbl, list) -> NotepadSection("fld_$lbl", lbl, list) }
+            }
+            NotepadGroupBy.FileType -> {
+                sorted.groupBy { it.extension.uppercase().ifEmpty { "TXT" } }
+                    .map { (lbl, list) -> NotepadSection("ext_$lbl", ".$lbl", list) }
             }
         }
     }
@@ -689,26 +763,96 @@ private fun NotepadStandaloneHome(
             .background(oneUi.background)
             .windowInsetsPadding(WindowInsets.systemBars)
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Header
+        // Header with tappable Folder picker + Sort/Group menu + Open file
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Notepad",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = oneUi.onSurface,
-                )
-                Text(
-                    text = "TXT, Markdown & Code studio",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = oneUi.onSurfaceVariant,
-                )
+            Box(Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier
+                        .clip(OneUiShapes.Capsule)
+                        .clickable { folderMenuOpen = true }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = activeFolderLabel,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = oneUi.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    OneUiIcon(OneUiIcons.ChevronDown, "Choose folder", Modifier.size(18.dp), tint = oneUi.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = folderMenuOpen, onDismissRequest = { folderMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (selectedFolderPath == null) "✓  All folders (${recentFiles.size})" else "All folders (${recentFiles.size})",
+                                fontWeight = if (selectedFolderPath == null) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        },
+                        onClick = { selectedFolderPath = null; folderMenuOpen = false },
+                    )
+                    folders.forEach { (path, name, count) ->
+                        val sel = selectedFolderPath == path
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (sel) "✓  $name ($count)" else "$name ($count)",
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = { selectedFolderPath = path; folderMenuOpen = false },
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    DropdownMenuItem(
+                        text = { Text("Browse device files…") },
+                        onClick = { folderMenuOpen = false; onOpenPicker() },
+                    )
+                }
             }
+
+            // Sort & Group icon button
+            Box {
+                val customSort = groupBy != NotepadGroupBy.Day || sortBy != NotepadSortBy.DateNewest
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (customSort) cs.primary.copy(alpha = 0.16f) else Color.Transparent)
+                        .clickable { sortMenuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OneUiIcon(OneUiIcons.Sort, "Group & Sort", Modifier.size(20.dp), tint = if (customSort) cs.primary else oneUi.onSurface)
+                }
+                DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                    Text("GROUP BY", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = oneUi.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    NotepadGroupBy.entries.forEach { g ->
+                        val sel = g == groupBy
+                        DropdownMenuItem(
+                            text = { Text(if (sel) "✓  ${g.label}" else g.label, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) },
+                            onClick = { groupBy = g; sortMenuOpen = false },
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("SORT BY", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = oneUi.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    NotepadSortBy.entries.forEach { s ->
+                        val sel = s == sortBy
+                        DropdownMenuItem(
+                            text = { Text(if (sel) "✓  ${s.label}" else s.label, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) },
+                            onClick = { sortBy = s; sortMenuOpen = false },
+                        )
+                    }
+                }
+            }
+
             OutlinedButton(onClick = onOpenPicker, shape = OneUiShapes.Capsule) {
                 Text("Open file")
             }
@@ -768,12 +912,12 @@ private fun NotepadStandaloneHome(
             }
         }
 
-        // Recent Documents Card
+        // Recent Documents Card (Sectioned by Day / Month / Folder / File Type)
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            displayed.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            sections.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -795,7 +939,32 @@ private fun NotepadStandaloneHome(
                     contentPadding = PaddingValues(vertical = 6.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(displayed, key = { it.absolutePath }) { file ->
+                    sections.forEach { section ->
+                        if (section.title.isNotEmpty()) {
+                            item(key = "nhdr_${section.key}") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = section.title,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = oneUi.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${section.files.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = oneUi.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        items(section.files, key = { it.absolutePath }) { file ->
                         val ext = file.extension.uppercase().ifEmpty { "TXT" }
                         val isMd = NotepadEngine.isMarkdownFile(file.name)
                         Row(
@@ -837,6 +1006,7 @@ private fun NotepadStandaloneHome(
                             }
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = oneUi.divider)
+                        }
                     }
                 }
             }

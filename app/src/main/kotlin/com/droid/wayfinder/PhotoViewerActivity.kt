@@ -171,6 +171,32 @@ class PhotoViewerActivity : ComponentActivity() {
 
     @Volatile private var activePhotoPath: String? = null
     @Volatile private var activePhotoName: String? = null
+    private var selectedPathState by mutableStateOf<String?>(null)
+    private var selectedUriState by mutableStateOf<Uri?>(null)
+    private var startInEditorState by mutableStateOf(false)
+    private var launchedStandaloneState by mutableStateOf(false)
+
+    private fun applyIncomingIntent(incoming: Intent) {
+        val path = incoming.getStringExtra(EXTRA_PHOTO_PATH)?.takeIf { it.isNotBlank() }
+            ?: incoming.data?.takeIf { it.scheme == "file" }?.path
+        val uri = if (path == null) incoming.data else null
+        if (path != null || uri != null) {
+            selectedPathState = path
+            selectedUriState = uri
+            startInEditorState = incoming.action == Intent.ACTION_EDIT
+            launchedStandaloneState = false
+            activePhotoPath = path
+            activePhotoName = path?.let { File(it).name }
+        } else if (selectedPathState == null && selectedUriState == null) {
+            launchedStandaloneState = true
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIncomingIntent(intent)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -186,44 +212,34 @@ class PhotoViewerActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         WayfinderHandoff.applyHandoffEnabled(this, Settings(applicationContext).handoffEnabled)
-
-        val initialPath = intent.getStringExtra(EXTRA_PHOTO_PATH)?.takeIf { it.isNotBlank() }
-            ?: intent.data?.takeIf { it.scheme == "file" }?.path
-        val initialUri = if (initialPath == null) intent.data else null
-        val launchedStandalone = initialPath == null && initialUri == null
-        activePhotoPath = initialPath
-        activePhotoName = initialPath?.let { File(it).name }
+        applyIncomingIntent(intent)
 
         setContent {
             WayfinderTheme(dark = true) {
-                var selectedPath by remember { mutableStateOf(initialPath) }
-                var selectedUri by remember { mutableStateOf(initialUri) }
-                var startInEditor by remember { mutableStateOf(intent.action == Intent.ACTION_EDIT) }
-
                 val openDocLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                     if (uri != null) {
-                        selectedPath = null
-                        selectedUri = uri
-                        startInEditor = true
+                        selectedPathState = null
+                        selectedUriState = uri
+                        startInEditorState = true
                     }
                 }
 
-                if (selectedPath == null && selectedUri == null) {
+                if (selectedPathState == null && selectedUriState == null) {
                     RawStudioGalleryHome(
                         onPickDocument = {
                             openDocLauncher.launch(arrayOf("image/*", "application/octet-stream"))
                         },
                         onSelectLocalPhoto = { file ->
-                            selectedPath = file.absolutePath
-                            selectedUri = null
-                            startInEditor = true
+                            selectedPathState = file.absolutePath
+                            selectedUriState = null
+                            startInEditorState = true
                         },
                     )
                 } else {
                     PhotoViewerContent(
-                        initialPath = selectedPath,
-                        initialUri = selectedUri,
-                        startEditing = startInEditor,
+                        initialPath = selectedPathState,
+                        initialUri = selectedUriState,
+                        startEditing = startInEditorState,
                         isMultiWindow = isInMultiWindowMode,
                         queryName = ::queryDisplayName,
                         onActivePhotoChanged = { path, name ->
@@ -233,13 +249,13 @@ class PhotoViewerActivity : ComponentActivity() {
                         onShareFile = ::shareLocalFile,
                         onShareUri = ::shareUri,
                         onBackToGallery = {
-                            selectedPath = null
-                            selectedUri = null
+                            selectedPathState = null
+                            selectedUriState = null
                         },
                         onClose = {
-                            if (launchedStandalone) {
-                                selectedPath = null
-                                selectedUri = null
+                            if (launchedStandaloneState) {
+                                selectedPathState = null
+                                selectedUriState = null
                             } else {
                                 finish()
                             }

@@ -226,6 +226,35 @@ class VideoPlayerActivity : ComponentActivity() {
         }
     }
 
+    private var selectedPathState by mutableStateOf<String?>(null)
+    private var selectedUriState by mutableStateOf<Uri?>(null)
+    private var startPosState by mutableLongStateOf(0L)
+    private var launchedStandaloneState by mutableStateOf(false)
+
+    private fun applyIncomingIntent(incoming: Intent) {
+        val path = incoming.getStringExtra(EXTRA_VIDEO_PATH)?.takeIf { it.isNotBlank() }
+            ?: incoming.data?.takeIf { it.scheme == "file" }?.path
+        val uri = if (path == null) incoming.data else null
+        val startPos = incoming.getLongExtra(EXTRA_START_POSITION_MS, 0L).coerceAtLeast(0L)
+        if (path != null || uri != null) {
+            selectedPathState = path
+            selectedUriState = uri
+            startPosState = startPos
+            launchedStandaloneState = false
+            activeVideoPath = path
+            activeVideoName = path?.let { File(it).name }
+            activePositionMs = startPos
+        } else if (selectedPathState == null && selectedUriState == null) {
+            launchedStandaloneState = true
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIncomingIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -240,50 +269,41 @@ class VideoPlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         WayfinderHandoff.applyHandoffEnabled(this, Settings(applicationContext).handoffEnabled)
-
-        val initialPath = intent.getStringExtra(EXTRA_VIDEO_PATH)?.takeIf { it.isNotBlank() }
-            ?: intent.data?.takeIf { it.scheme == "file" }?.path
-        val initialUri = if (initialPath == null) intent.data else null
-        val launchedStandalone = initialPath == null && initialUri == null
-        val startPositionMs = intent.getLongExtra(EXTRA_START_POSITION_MS, 0L).coerceAtLeast(0L)
-        activeVideoPath = initialPath
-        activeVideoName = initialPath?.let { File(it).name }
-        activePositionMs = startPositionMs
+        applyIncomingIntent(intent)
 
         setContent {
             WayfinderTheme(dark = true) {
-                var selectedPath by remember { mutableStateOf(initialPath) }
-                var selectedUri by remember { mutableStateOf(initialUri) }
-
                 // Back gesture never closes Video Player: returns to Recent Videos Home instead.
                 BackHandler(enabled = true) {
-                    if (selectedPath != null || selectedUri != null) {
+                    if (selectedPathState != null || selectedUriState != null) {
                         activePlayerRef?.pause()
-                        selectedPath = null
-                        selectedUri = null
+                        selectedPathState = null
+                        selectedUriState = null
                     }
                 }
 
                 val openVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                     if (uri != null) {
-                        selectedPath = null
-                        selectedUri = uri
+                        selectedPathState = null
+                        selectedUriState = uri
+                        startPosState = 0L
                     }
                 }
 
-                if (selectedPath == null && selectedUri == null) {
+                if (selectedPathState == null && selectedUriState == null) {
                     VideoPlayerGalleryHome(
                         onPickVideo = { openVideoLauncher.launch(arrayOf("video/*")) },
                         onSelectLocalVideo = { file ->
-                            selectedPath = file.absolutePath
-                            selectedUri = null
+                            selectedPathState = file.absolutePath
+                            selectedUriState = null
+                            startPosState = 0L
                         },
                     )
                 } else {
                     VideoPlayerContent(
-                        initialPath = selectedPath,
-                        initialUri = selectedUri,
-                        initialPositionMs = startPositionMs,
+                        initialPath = selectedPathState,
+                        initialUri = selectedUriState,
+                        initialPositionMs = startPosState,
                         isMultiWindow = isInMultiWindowMode,
                         inPipMode = inPipState,
                         queryName = ::queryDisplayName,
@@ -310,9 +330,9 @@ class VideoPlayerActivity : ComponentActivity() {
                         onShareFile = ::shareLocalFile,
                         onShareUri = ::shareUri,
                         onClose = {
-                            if (launchedStandalone) {
-                                selectedPath = null
-                                selectedUri = null
+                            if (launchedStandaloneState) {
+                                selectedPathState = null
+                                selectedUriState = null
                             } else {
                                 finish()
                             }

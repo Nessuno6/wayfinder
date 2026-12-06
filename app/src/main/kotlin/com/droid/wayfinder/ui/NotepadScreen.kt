@@ -9,7 +9,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,6 +100,8 @@ fun NotepadScreen(
     onToggleLineEnding: (Long) -> Unit,
     onToggleMarkdown: (Long) -> Unit,
     onCloseWindow: () -> Unit,
+    recentFiles: List<java.io.File> = emptyList(),
+    onOpenRecentFile: ((java.io.File) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val oneUi = OneUi.colors
@@ -105,6 +111,10 @@ fun NotepadScreen(
     var wordWrap by remember { mutableStateOf(true) }
     var showLineNumbers by remember { mutableStateOf(true) }
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
+    var languageOverrides by remember { mutableStateOf<Map<Long, SyntaxLanguage>>(emptyMap()) }
+    var viewPillMenuOpen by remember { mutableStateOf(false) }
+    var sidebarOpen by remember { mutableStateOf(true) }
+    var dismissedRecentPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var viewMode by remember(activeTab?.id, activeTab?.isMarkdown) {
         mutableStateOf(if (activeTab?.isMarkdown == true) NotepadViewMode.Split else NotepadViewMode.Edit)
     }
@@ -196,11 +206,117 @@ fun NotepadScreen(
         else onCloseTab(tabId)
     }
 
-    Column(
+    val activeLang = activeTab?.let { t ->
+        languageOverrides[t.id] ?: SyntaxLanguage.detectForFile(t.title)
+    } ?: SyntaxLanguage.Plaintext
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(oneUi.background)
-            .onPreviewKeyEvent { ev ->
+            .background(oneUi.background),
+    ) {
+        val isTablet = maxWidth >= 600.dp
+        val showSidebar = isTablet && sidebarOpen
+
+        Row(Modifier.fillMaxSize()) {
+            if (showSidebar) {
+                // Tablet Left Sidebar (Open file, Save, Save as, Recent files — ChromeOS Text inspired)
+                Column(
+                    modifier = Modifier
+                        .width(224.dp)
+                        .fillMaxHeight()
+                        .background(oneUi.background)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Notepad",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = oneUi.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier.size(32.dp).clip(CircleShape).clickable { sidebarOpen = false },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OneUiIcon(OneUiIcons.DetailsPane, "Collapse sidebar", Modifier.size(18.dp), tint = oneUi.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    SidebarActionRow(OneUiIcons.Folder, "Open file") { onOpenFile() }
+                    SidebarActionRow(OneUiIcons.Download, "Save", enabled = activeTab != null && !activeTab.readOnly) {
+                        activeTab?.let { onSaveTab(it.id) }
+                    }
+                    SidebarActionRow(OneUiIcons.Document, "Save as", enabled = activeTab != null) {
+                        activeTab?.let { onSaveAsTab(it.id) }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = oneUi.divider)
+                    Text(
+                        text = "Recent files",
+                        style = OneUi.type.caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = oneUi.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    val visibleRecents = remember(recentFiles, dismissedRecentPaths) {
+                        recentFiles.filter { it.absolutePath !in dismissedRecentPaths }.take(15)
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(visibleRecents, key = { it.absolutePath }) { f ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOpenRecentFile?.invoke(f) }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OneUiIcon(OneUiIcons.Document, null, Modifier.size(16.dp), tint = oneUi.onSurfaceVariant)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = f.name,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = oneUi.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = formatDate(f.lastModified()),
+                                        fontSize = 10.sp,
+                                        color = oneUi.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .clickable { dismissedRecentPaths = dismissedRecentPaths + f.absolutePath },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    OneUiIcon(OneUiIcons.Close, "Dismiss", Modifier.size(12.dp), tint = oneUi.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(oneUi.divider))
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(oneUi.background)
+                    .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val tab = activeTab ?: return@onPreviewKeyEvent false
                 when {
@@ -242,6 +358,14 @@ fun NotepadScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (isTablet && !sidebarOpen) {
+                Box(
+                    modifier = Modifier.size(34.dp).clip(CircleShape).clickable { sidebarOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OneUiIcon(OneUiIcons.DetailsPane, "Show sidebar", Modifier.size(18.dp), tint = oneUi.onSurfaceVariant)
+                }
+            }
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -674,8 +798,15 @@ fun NotepadScreen(
                                     )
                                 }
                                 val isDarkEditor = oneUi.background.red < 0.5f
-                                val syntaxVisual = remember(activeTab.title, isDarkEditor) {
-                                    NotepadSyntaxTransformation(activeTab.title, isDark = isDarkEditor)
+                                val activeMatchRange = matches.getOrNull(currentMatchIdx)
+                                val syntaxVisual = remember(activeTab.title, isDarkEditor, activeLang, matches, activeMatchRange) {
+                                    NotepadSyntaxTransformation(
+                                        fileName = activeTab.title,
+                                        isDark = isDarkEditor,
+                                        language = activeLang,
+                                        findMatches = matches,
+                                        activeMatchRange = activeMatchRange,
+                                    )
                                 }
                                 BasicTextField(
                                     value = tfv,
@@ -713,6 +844,114 @@ fun NotepadScreen(
                                 zoomScale = zoomScale,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
+                        }
+                    }
+
+                    // Floating Bottom-Right Control Pill: Saved · Ln/Col | 🔍 Find | View ▾ (Line Numbers Switch + Language Picker)
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = 14.dp),
+                        shape = OneUiShapes.Capsule,
+                        color = oneUi.surfaceContainer,
+                        shadowElevation = 4.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .border(1.dp, oneUi.divider, OneUiShapes.Capsule)
+                                .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = (if (activeTab.dirty) "Unsaved" else "Saved") + "  ·  Ln ${stats.line}, Col ${stats.column}",
+                                fontSize = 11.sp,
+                                color = oneUi.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(if (findOpen) cs.primary.copy(alpha = 0.20f) else Color.Transparent)
+                                    .clickable {
+                                        findOpen = !findOpen
+                                        if (!findOpen) replaceOpen = false
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                OneUiIcon(
+                                    resId = OneUiIcons.Search,
+                                    contentDescription = "Find and replace",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (findOpen) cs.primary else oneUi.onSurface,
+                                )
+                            }
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .height(30.dp)
+                                        .clip(OneUiShapes.Capsule)
+                                        .background(cs.primary)
+                                        .clickable { viewPillMenuOpen = true }
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "View",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.onPrimary,
+                                    )
+                                    OneUiIcon(
+                                        resId = OneUiIcons.ChevronDown,
+                                        contentDescription = "View options",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = cs.onPrimary,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = viewPillMenuOpen,
+                                    onDismissRequest = { viewPillMenuOpen = false },
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showLineNumbers = !showLineNumbers }
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    ) {
+                                        Text(
+                                            text = "Line numbers",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Switch(
+                                            checked = showLineNumbers,
+                                            onCheckedChange = { showLineNumbers = it },
+                                        )
+                                    }
+                                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                    SyntaxLanguage.entries.filter { it != SyntaxLanguage.Auto }.forEach { lang ->
+                                        val sel = lang == activeLang
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = if (sel) "✓  ${lang.label}" else lang.label,
+                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (sel) cs.primary else oneUi.onSurface,
+                                                )
+                                            },
+                                            onClick = {
+                                                languageOverrides = languageOverrides + (activeTab.id to lang)
+                                                viewPillMenuOpen = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -775,15 +1014,17 @@ fun NotepadScreen(
             )
             if (activeTab != null) {
                 Text(
-                    text = if (activeTab.isMarkdown) "Markdown" else "Plain text",
+                    text = activeLang.label,
                     style = OneUi.type.caption.copy(fontWeight = FontWeight.Medium),
-                    color = if (activeTab.isMarkdown) cs.primary else oneUi.onSurfaceVariant,
+                    color = if (activeLang != SyntaxLanguage.Plaintext) cs.primary else oneUi.onSurfaceVariant,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .clickable { onToggleMarkdown(activeTab.id) }
+                        .clickable { viewPillMenuOpen = true }
                         .padding(horizontal = 4.dp),
                 )
             }
+        }
+        }
         }
     }
 
@@ -894,6 +1135,38 @@ private fun MdFormatChip(
                 fontWeight = if (bold || active) FontWeight.Bold else FontWeight.Medium,
             ),
             color = if (active) cs.onPrimary else OneUi.colors.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun SidebarActionRow(
+    iconRes: Int,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val oneUi = OneUi.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OneUiIcon(
+            resId = iconRes,
+            contentDescription = label,
+            modifier = Modifier.size(17.dp),
+            tint = if (enabled) oneUi.onSurface else oneUi.onSurfaceVariant.copy(alpha = 0.4f),
+        )
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled) oneUi.onSurface else oneUi.onSurfaceVariant.copy(alpha = 0.4f),
         )
     }
 }

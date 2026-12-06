@@ -196,6 +196,22 @@ class NotepadActivity : ComponentActivity() {
                         intent.data == null
                 }
                 var showStandaloneHome by remember { mutableStateOf(launchedStandalone) }
+                var sidebarRecentFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+                LaunchedEffect(Unit) {
+                    sidebarRecentFiles = withContext(Dispatchers.IO) {
+                        val root = Environment.getExternalStorageDirectory()
+                        listOf(File(root, "Documents"), File(root, "Download"), File(root, "Notes"))
+                            .filter { it.isDirectory }
+                            .flatMap { d ->
+                                d.walkTopDown().maxDepth(2)
+                                    .filter { it.isFile && !it.name.startsWith('.') && NotepadEngine.isNotepadFile(it.name) }
+                                    .toList()
+                            }
+                            .distinctBy { it.absolutePath }
+                            .sortedByDescending { it.lastModified() }
+                            .take(20)
+                    }
+                }
 
                 // Back gesture never closes Notepad: returns to Notepad Home instead.
                 BackHandler(enabled = true) {
@@ -545,6 +561,8 @@ class NotepadActivity : ComponentActivity() {
                                 finish()
                             }
                         },
+                        recentFiles = sidebarRecentFiles,
+                        onOpenRecentFile = { f -> openLocalPath(f.absolutePath) },
                         modifier = Modifier
                             .fillMaxSize()
                             .windowInsetsPadding(WindowInsets.systemBars)

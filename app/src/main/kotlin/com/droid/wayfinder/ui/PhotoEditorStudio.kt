@@ -230,64 +230,49 @@ fun PhotoEditorStudioPanel(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Segmented Mode Switcher: Edit (normal RAW/photo editing) vs AI Studio (Galaxy AI tools)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .clip(OneUiShapes.Capsule)
-                    .background(Color(0x16FFFFFF))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ModeSegmentPill(
-                    iconRes = OneUiIcons.ColorBrush,
-                    label = "Edit",
-                    selected = studioMode == StudioMode.Edit,
-                    accent = Color(0xFF3E91FF),
-                    onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Edit) },
-                    modifier = Modifier.weight(1f),
-                )
-                ModeSegmentPill(
-                    iconRes = OneUiIcons.GalaxyAi,
-                    label = "AI Studio",
-                    selected = studioMode == StudioMode.Ai,
-                    accent = Color(0xFF8C7BFF),
-                    onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Ai) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Hardware NPU / Neural Analysis Status Banner in AI Studio mode
-            if (studioMode == StudioMode.Ai) {
-                val accelText = sceneAnalysis?.acceleratorLabel ?: remember { NeuralPhotoEngine.detectAcceleratorLabel() }
-                val statusText = when {
-                    analyzingScene -> "$accelText · Running SegFormer Sky + Subject/Face…"
-                    sceneAnalysis != null -> buildString {
-                        append(accelText)
-                        if (sceneAnalysis.hasSkyMask) append(" · Sky ${sceneAnalysis.skyCoveragePercent}%")
-                        if (sceneAnalysis.hasSubjectMask) append(" · Subject")
-                        if (sceneAnalysis.faceCount > 0) append(" · ${sceneAnalysis.faceCount} face(s)")
-                    }
-                    else -> "$accelText · Ready"
-                }
-                Text(
-                    text = statusText,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xFFB5A6FF),
-                    maxLines = 1,
-                )
-            }
-
-            // Header Row: Histogram + Compare / Reset / Save
+            // Header Row: Clean unified bar (Tablet side panel keeps full mode switcher + histogram; Phone combines compact Edit/AI + contextual actions)
             if (sidePanelMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(OneUiShapes.Capsule)
+                        .background(Color(0x16FFFFFF))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ModeSegmentPill(
+                        iconRes = OneUiIcons.ColorBrush,
+                        label = "Edit",
+                        selected = studioMode == StudioMode.Edit,
+                        accent = Color(0xFF3E91FF),
+                        onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Edit) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ModeSegmentPill(
+                        iconRes = OneUiIcons.GalaxyAi,
+                        label = "AI Studio",
+                        selected = studioMode == StudioMode.Ai,
+                        accent = Color(0xFF8C7BFF),
+                        onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Ai) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (studioMode == StudioMode.Ai && analyzingScene) {
+                    Text(
+                        text = "Analyzing scene…",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFB5A6FF),
+                        maxLines = 1,
+                    )
+                }
                 if (histogram != null) {
                     HistogramView(
                         histogram = histogram,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF0C0C0F))
                             .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -297,19 +282,26 @@ fun PhotoEditorStudioPanel(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    StudioChip(
-                        label = if (compareOriginal) "Original" else "Compare",
-                        active = compareOriginal,
-                        onClick = { performSliderTick(view, true); onToggleCompare() },
-                        modifier = Modifier.weight(1f),
-                    )
-                    StudioChip(
-                        label = "Reset",
-                        active = false,
-                        enabled = !adjustments.isIdentity,
-                        onClick = { performSliderTick(view, true); onReset() },
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (canUndo) {
+                        StudioChip(label = "↶", active = false, onClick = { performSliderTick(view, false); onUndo() })
+                    }
+                    if (canRedo) {
+                        StudioChip(label = "↷", active = false, onClick = { performSliderTick(view, false); onRedo() })
+                    }
+                    if (!adjustments.isIdentity) {
+                        StudioChip(
+                            label = if (compareOriginal) "Original" else "Compare",
+                            active = compareOriginal,
+                            onClick = { performSliderTick(view, true); onToggleCompare() },
+                            modifier = Modifier.weight(1f),
+                        )
+                        StudioChip(
+                            label = "Reset",
+                            active = false,
+                            onClick = { performSliderTick(view, true); onReset() },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     if (canSave) {
                         Box(Modifier.weight(1f)) {
                             StudioChip(
@@ -328,56 +320,79 @@ fun PhotoEditorStudioPanel(
                     }
                 }
             } else {
+                // Phone: Single clean header row — compact Edit | AI pill on left, contextual actions + Save on right
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (histogram != null) {
-                        HistogramView(
-                            histogram = histogram,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(28.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF0C0C0F))
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                    Row(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(OneUiShapes.Capsule)
+                            .background(Color(0x16FFFFFF))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ModeSegmentPill(
+                            iconRes = OneUiIcons.ColorBrush,
+                            label = "Edit",
+                            selected = studioMode == StudioMode.Edit,
+                            accent = Color(0xFF3E91FF),
+                            onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Edit) },
+                            modifier = Modifier.padding(horizontal = 2.dp),
                         )
-                    } else {
-                        Text(
-                            text = if (isHdr) "HDR RAW Studio" else "RAW Studio",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            modifier = Modifier.weight(1f),
+                        ModeSegmentPill(
+                            iconRes = OneUiIcons.GalaxyAi,
+                            label = "AI",
+                            selected = studioMode == StudioMode.Ai,
+                            accent = Color(0xFF8C7BFF),
+                            onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Ai) },
+                            modifier = Modifier.padding(horizontal = 2.dp),
                         )
                     }
-                    StudioChip(
-                        label = "↶",
-                        active = false,
-                        enabled = canUndo,
-                        onClick = { performSliderTick(view, false); onUndo() },
-                    )
-                    StudioChip(
-                        label = "↷",
-                        active = false,
-                        enabled = canRedo,
-                        onClick = { performSliderTick(view, false); onRedo() },
-                    )
-                    StudioChip(
-                        label = if (compareOriginal) "Original" else "Compare",
-                        active = compareOriginal,
-                        onClick = { performSliderTick(view, true); onToggleCompare() },
-                    )
-                    StudioChip(
-                        label = "Reset",
-                        active = false,
-                        enabled = !adjustments.isIdentity,
-                        onClick = { performSliderTick(view, true); onReset() },
-                    )
+                    Box(Modifier.weight(1f)) {
+                        if (studioMode == StudioMode.Ai && analyzingScene) {
+                            Text(
+                                text = "Analyzing…",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFB5A6FF),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (canUndo) {
+                        StudioChip(
+                            label = "↶",
+                            active = false,
+                            onClick = { performSliderTick(view, false); onUndo() },
+                        )
+                    }
+                    if (canRedo) {
+                        StudioChip(
+                            label = "↷",
+                            active = false,
+                            onClick = { performSliderTick(view, false); onRedo() },
+                        )
+                    }
+                    if (!adjustments.isIdentity) {
+                        StudioChip(
+                            label = if (compareOriginal) "Orig" else "Cmp",
+                            active = compareOriginal,
+                            onClick = { performSliderTick(view, true); onToggleCompare() },
+                        )
+                        StudioChip(
+                            label = "Reset",
+                            active = false,
+                            onClick = { performSliderTick(view, true); onReset() },
+                        )
+                    }
                     if (canSave) {
                         Box {
                             StudioChip(
-                                label = if (exporting) "Saving…" else "Save",
+                                label = if (exporting) "…" else "Save",
                                 active = true,
                                 enabled = !exporting,
                                 onClick = { performSliderTick(view, true); saveMenuOpen = true },
@@ -869,10 +884,10 @@ private fun HapticStudioSlider(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "$label  (tap to reset)",
-                fontSize = 11.sp,
+                text = label,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFFB8B8BE),
+                color = Color(0xFFC8C8CE),
                 modifier = Modifier
                     .weight(1f)
                     .clickable {
@@ -942,8 +957,8 @@ private fun ToolPill(
         modifier = Modifier
             .height(30.dp)
             .clip(OneUiShapes.Capsule)
-            .background(if (selected) Color(0xFF3E91FF).copy(alpha = 0.28f) else Color(0x18FFFFFF))
-            .border(1.dp, if (selected) Color(0xFF5CA8FF) else Color(0x1EFFFFFF), OneUiShapes.Capsule)
+            .background(if (selected) Color(0xFF3E91FF).copy(alpha = 0.26f) else Color(0x12FFFFFF))
+            .then(if (selected) Modifier.border(1.dp, Color(0xFF5CA8FF), OneUiShapes.Capsule) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

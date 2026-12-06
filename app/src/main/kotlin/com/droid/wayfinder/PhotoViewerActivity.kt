@@ -891,17 +891,17 @@ private fun PhotoViewerContent(
                     OneUiIcon(OneUiIcons.Back, "Back", Modifier.size(20.dp), tint = Color.White)
                 }
 
-                // Title + Format badge pill
+                // Title + Format badge pill (single-line guaranteed, never wraps or overlaps)
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .height(44.dp)
                         .clip(OneUiShapes.Capsule)
                         .background(Color(0xCC252528))
                         .border(1.dp, Color(0x28FFFFFF), OneUiShapes.Capsule)
-                        .padding(horizontal = 14.dp),
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val badge = decoded?.metadata?.formatBadge ?: PhotoFormatEngine.formatBadgeForName(displayTitle)
                     val isRaw = decoded?.metadata?.isRaw ?: PhotoFormatEngine.isRawPhoto(displayTitle)
@@ -909,13 +909,15 @@ private fun PhotoViewerContent(
                         modifier = Modifier
                             .clip(OneUiShapes.Capsule)
                             .background(if (isRaw) Color(0xFFF59E1B).copy(alpha = 0.25f) else Color(0xFF3E91FF).copy(alpha = 0.25f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = badge,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isRaw) Color(0xFFFFC25C) else Color(0xFF82B8FF),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     if (isHdr) {
@@ -930,14 +932,17 @@ private fun PhotoViewerContent(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF5CFFE0),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
                     Text(
                         text = displayTitle,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = Color.White,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -946,21 +951,23 @@ private fun PhotoViewerContent(
                             text = "${currentIndex + 1}/${siblings.size}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFA3A3A7),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
 
-                // Action glass pill (compact on phone: Info + Share; wide: Rotate + Convert + Info + Share)
+                // Minimalist Action Glass Pill (no duplicate Edit/AI buttons while studio panel is open)
                 Row(
                     modifier = Modifier
-                        .height(46.dp)
+                        .height(44.dp)
                         .clip(OneUiShapes.Capsule)
                         .background(Color(0xCC252528))
                         .border(1.dp, Color(0x28FFFFFF), OneUiShapes.Capsule)
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!isNarrowPhone) {
+                    if (!isNarrowPhone && !showEditor) {
                         GlassActionSlot(OneUiIcons.Refresh, "Rotate 90°") {
                             rotationDeg = (rotationDeg + 90f) % 360f
                         }
@@ -993,20 +1000,9 @@ private fun PhotoViewerContent(
                             }
                         }
                     }
-                    GlassActionSlot(OneUiIcons.Edit, "Photo / RAW Editor", active = showEditor && studioMode == StudioMode.Edit) {
-                        if (showEditor && studioMode == StudioMode.Edit) {
-                            showEditor = false
-                        } else {
+                    if (!showEditor) {
+                        GlassActionSlot(OneUiIcons.Edit, "Photo / RAW Editor") {
                             studioMode = StudioMode.Edit
-                            showEditor = true
-                            showInfo = false
-                        }
-                    }
-                    GlassActionSlot(OneUiIcons.GalaxyAi, "AI Studio", active = showEditor && studioMode == StudioMode.Ai, activeColor = Color(0xFF8C7BFF)) {
-                        if (showEditor && studioMode == StudioMode.Ai) {
-                            showEditor = false
-                        } else {
-                            studioMode = StudioMode.Ai
                             showEditor = true
                             showInfo = false
                         }

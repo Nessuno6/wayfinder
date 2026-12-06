@@ -667,20 +667,22 @@ private fun NotepadStandaloneHome(
             Button(
                 onClick = onNewText,
                 shape = OneUiShapes.Capsule,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier.weight(1f).height(46.dp),
             ) {
                 OneUiIcon(OneUiIcons.Add, null, Modifier.size(18.dp), tint = cs.onPrimary)
                 Spacer(Modifier.size(6.dp))
-                Text("New Note", fontWeight = FontWeight.SemiBold)
+                Text("New Note", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             FilledTonalButton(
                 onClick = onNewMarkdown,
                 shape = OneUiShapes.Capsule,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier.weight(1f).height(46.dp),
             ) {
                 OneUiIcon(OneUiIcons.Document, null, Modifier.size(18.dp), tint = cs.onSecondaryContainer)
                 Spacer(Modifier.size(6.dp))
-                Text("New Markdown", fontWeight = FontWeight.SemiBold)
+                Text("New Markdown", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
 

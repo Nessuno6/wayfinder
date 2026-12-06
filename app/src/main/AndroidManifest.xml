@@ -245,7 +245,10 @@
 
         <activity
             android:name=".NotepadActivity"
-            android:label="Wayfinder Notepad"
+            android:label="Notepad"
+            android:icon="@mipmap/ic_notepad_launcher"
+            android:roundIcon="@mipmap/ic_notepad_launcher_round"
+            android:taskAffinity="com.droid.wayfinder.notepad"
             android:exported="false"
             android:resizeableActivity="true"
             android:launchMode="singleTask"
@@ -257,10 +260,27 @@
                 android:value="true" />
         </activity>
 
-        <!-- Optional Notepad plugin external handler (toggled via Settings → Power tools). -->
+        <!-- Standalone Notepad app icon in the Android Launcher / App Drawer. -->
+        <activity-alias
+            android:name=".NotepadLauncherAlias"
+            android:label="Notepad"
+            android:icon="@mipmap/ic_notepad_launcher"
+            android:roundIcon="@mipmap/ic_notepad_launcher_round"
+            android:targetActivity=".NotepadActivity"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Optional Notepad plugin external handler (toggled via Settings → Plugins). -->
         <activity-alias
             android:name=".NotepadIntentAlias"
-            android:label="Wayfinder Notepad"
+            android:label="Notepad"
+            android:icon="@mipmap/ic_notepad_launcher"
+            android:roundIcon="@mipmap/ic_notepad_launcher_round"
             android:targetActivity=".NotepadActivity"
             android:exported="true"
             android:enabled="true">

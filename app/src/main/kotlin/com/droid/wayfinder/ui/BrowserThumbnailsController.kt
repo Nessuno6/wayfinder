@@ -32,9 +32,12 @@ internal class BrowserThumbnailsController(private val vm: BrowserViewModel) {
         return digest.take(16).joinToString("") { "%02x".format(it) }
     }
 
-    /** True if [e] can get an image/video thumbnail (local files and network/cloud files). */
+    /** True if [e] can get an image/video/PDF thumbnail (local files and network/cloud media). */
     fun canThumbnail(e: FileEntry): Boolean {
         if (e.isDir || e.isLink || e.isServer || e.isShare) return false
+        if (e.kind == FileKind.Pdf) {
+            return FsPath.isLocalFile(e.path) && (e.mode == 0 || FileInfo.typeChar(e.mode) == '-')
+        }
         if (e.kind != FileKind.Image && e.kind != FileKind.Video) return false
         if (FsPath.isLocalFile(e.path)) {
             return e.mode == 0 || FileInfo.typeChar(e.mode) == '-'
@@ -54,6 +57,16 @@ internal class BrowserThumbnailsController(private val vm: BrowserViewModel) {
                 val local = File(e.path).takeIf { vm.isSafeLocalRegularFile(e) } ?: return@withContext null
                 // Instant O(1) hit if pre-indexed overnight while charging & idle
                 com.droid.wayfinder.data.MediaThumbnailCache.findCached(vm.app, local, e.modified)?.let { return@withContext it }
+                if (e.kind == FileKind.Pdf) {
+                    return@withContext thumbSlots.withPermit {
+                        com.droid.wayfinder.data.MediaThumbnailCache.getOrCreatePdfThumbnail(
+                            context = vm.app,
+                            sourceFile = local,
+                            modifiedMs = e.modified,
+                            targetPx = 192,
+                        )
+                    }
+                }
                 if (com.droid.wayfinder.data.PhotoFormatEngine.isRawPhoto(e.name)) {
                     return@withContext thumbSlots.withPermit {
                         com.droid.wayfinder.data.PhotoFormatEngine.getOrCreateLowResThumbnail(

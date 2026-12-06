@@ -49,7 +49,7 @@ object NotepadEngine {
     private val textExtensions = setOf(
         "txt", "md", "markdown", "mdown", "mkd", "log", "csv", "tsv",
         "json", "jsonl", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "properties", "env",
-        "sh", "bash", "zsh", "bat", "ps1", "kt", "kts", "java", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx",
+        "sh", "bash", "zsh", "bat", "cmd", "ps1", "kt", "kts", "java", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx",
         "c", "h", "cpp", "hpp", "cc", "rs", "go", "rb", "php", "swift", "dart", "sql", "html", "htm", "css", "scss",
         "gradle", "gitignore", "dockerignore", "editorconfig",
     )

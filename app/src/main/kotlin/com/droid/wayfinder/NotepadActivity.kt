@@ -310,7 +310,8 @@ class NotepadActivity : ComponentActivity() {
                     }
                 }
 
-                val saveAsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+                // Use application/octet-stream so Android SAF doesn't force-append ".txt" to custom extensions like .bat, .sh, .md, .json
+                val saveAsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
                     val targetId = pendingSaveAsTabId
                     pendingSaveAsTabId = -1L
                     if (uri != null && targetId > 0L) {

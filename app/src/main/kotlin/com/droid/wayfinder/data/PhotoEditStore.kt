@@ -28,13 +28,23 @@ data class EraserStroke(
 object PhotoEditStore {
     private const val DIR_NAME = "raw_edits"
 
-    private fun fileFor(context: Context, photoPath: String): File {
-        val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
-        val hash = MessageDigest.getInstance("SHA-256")
+    fun pathHash(photoPath: String): String =
+        MessageDigest.getInstance("SHA-256")
             .digest(photoPath.toByteArray(Charsets.UTF_8))
             .take(16)
             .joinToString("") { "%02x".format(it) }
-        return File(dir, "$hash.json")
+
+    fun editedHashes(context: Context): Set<String> {
+        val dir = File(context.filesDir, DIR_NAME)
+        if (!dir.isDirectory) return emptySet()
+        return dir.list()?.mapNotNull { name ->
+            if (name.endsWith(".json")) name.removeSuffix(".json") else null
+        }?.toSet().orEmpty()
+    }
+
+    private fun fileFor(context: Context, photoPath: String): File {
+        val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
+        return File(dir, "${pathHash(photoPath)}.json")
     }
 
     fun save(context: Context, photoPath: String, adj: PhotoAdjustments, rotationDeg: Float) {

@@ -120,6 +120,7 @@ import com.droid.wayfinder.data.formatSize
 import com.droid.wayfinder.ui.OneUiIcon
 import com.droid.wayfinder.ui.OneUiIcons
 import com.droid.wayfinder.ui.PhotoEditorStudioPanel
+import com.droid.wayfinder.ui.RawStudioGalleryHome
 import com.droid.wayfinder.ui.StudioMode
 import com.droid.wayfinder.ui.theme.OneUiShapes
 import com.droid.wayfinder.ui.theme.WayfinderTheme
@@ -208,7 +209,7 @@ class PhotoViewerActivity : ComponentActivity() {
                 }
 
                 if (selectedPath == null && selectedUri == null) {
-                    RawStudioStandaloneHome(
+                    RawStudioGalleryHome(
                         onPickDocument = {
                             openDocLauncher.launch(arrayOf("image/*", "application/octet-stream"))
                         },

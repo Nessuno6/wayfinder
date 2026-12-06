@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -230,6 +231,10 @@ class PhotoViewerActivity : ComponentActivity() {
                         },
                         onShareFile = ::shareLocalFile,
                         onShareUri = ::shareUri,
+                        onBackToGallery = {
+                            selectedPath = null
+                            selectedUri = null
+                        },
                         onClose = {
                             if (launchedStandalone) {
                                 selectedPath = null
@@ -290,6 +295,12 @@ class PhotoViewerActivity : ComponentActivity() {
     }
 }
 
+private enum class TabletDockPosition(val label: String) {
+    Right("Right"),
+    Bottom("Bottom"),
+    Left("Left"),
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhotoViewerContent(
@@ -301,6 +312,7 @@ private fun PhotoViewerContent(
     onActivePhotoChanged: (path: String?, name: String) -> Unit,
     onShareFile: (File) -> Unit,
     onShareUri: (Uri, String) -> Unit,
+    onBackToGallery: () -> Unit,
     onClose: () -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -319,6 +331,7 @@ private fun PhotoViewerContent(
     var showInfo by remember { mutableStateOf(false) }
     var showEditor by remember(initialPath, initialUri) { mutableStateOf(startEditing) }
     var studioMode by remember(initialPath, initialUri) { mutableStateOf(StudioMode.Edit) }
+    var tabletDockPosition by remember { mutableStateOf(TabletDockPosition.Right) }
     var adjustments by remember { mutableStateOf(PhotoAdjustments()) }
     var undoStack by remember { mutableStateOf<List<PhotoAdjustments>>(emptyList()) }
     var redoStack by remember { mutableStateOf<List<PhotoAdjustments>>(emptyList()) }
@@ -497,6 +510,15 @@ private fun PhotoViewerContent(
     fun step(delta: Int) {
         if (siblings.size <= 1) return
         currentIndex = (currentIndex + delta + siblings.size) % siblings.size
+    }
+
+    // Back gesture should never close RAW Studio: dismiss overlays first, then return to RAW Studio Home gallery.
+    BackHandler(enabled = true) {
+        when {
+            eraserActive -> eraserActive = false
+            showInfo -> showInfo = false
+            else -> onBackToGallery()
+        }
     }
 
     val rootMod = Modifier
@@ -692,24 +714,21 @@ private fun PhotoViewerContent(
             }
         }
 
-        if (isTabletLayout && showEditor && decoded != null) {
-            // Tablet / Desktop: Unobstructed HDR photo on the LEFT/CENTER, RAW Studio docked on the RIGHT!
-            Row(Modifier.fillMaxSize()) {
-                photoViewport(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(top = 66.dp, start = 16.dp, end = 8.dp, bottom = 12.dp),
-                )
+        if (isTabletLayout && showEditor && decoded != null && tabletDockPosition != TabletDockPosition.Bottom) {
+            val dockOnLeft = tabletDockPosition == TabletDockPosition.Left
+            val sideDock: @Composable () -> Unit = {
                 Column(
                     modifier = Modifier
                         .width(340.dp)
                         .fillMaxHeight()
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(top = 66.dp, end = 12.dp, bottom = 12.dp),
+                        .padding(
+                            top = 66.dp,
+                            start = if (dockOnLeft) 12.dp else 0.dp,
+                            end = if (dockOnLeft) 0.dp else 12.dp,
+                            bottom = 12.dp,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -752,6 +771,26 @@ private fun PhotoViewerContent(
                         onSaveCopy = onSaveCopyAction,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
+                }
+            }
+            val vpBaseMod = Modifier
+                .fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(
+                    top = 66.dp,
+                    start = if (dockOnLeft) 8.dp else 16.dp,
+                    end = if (dockOnLeft) 16.dp else 8.dp,
+                    bottom = 12.dp,
+                )
+            // Tablet / Desktop: Unobstructed HDR photo alongside the RAW Studio side dock (Left or Right).
+            Row(Modifier.fillMaxSize()) {
+                if (dockOnLeft) {
+                    sideDock()
+                    photoViewport(Modifier.weight(1f).then(vpBaseMod))
+                } else {
+                    photoViewport(Modifier.weight(1f).then(vpBaseMod))
+                    sideDock()
                 }
             }
         } else {
@@ -972,9 +1011,22 @@ private fun PhotoViewerContent(
                             showInfo = false
                         }
                     }
-                    GlassActionSlot(OneUiIcons.DetailsPane, "Photo info (EXIF)", active = showInfo) {
+                    if (isTabletLayout && showEditor) {
+                        GlassActionSlot(
+                            iconRes = OneUiIcons.DetailsPane,
+                            desc = "Move studio dock (${tabletDockPosition.label})",
+                            active = tabletDockPosition != TabletDockPosition.Right,
+                        ) {
+                            tabletDockPosition = when (tabletDockPosition) {
+                                TabletDockPosition.Right -> TabletDockPosition.Bottom
+                                TabletDockPosition.Bottom -> TabletDockPosition.Left
+                                TabletDockPosition.Left -> TabletDockPosition.Right
+                            }
+                            toastMsg = "Dock: ${tabletDockPosition.label}"
+                        }
+                    }
+                    GlassActionSlot(OneUiIcons.Info, "Photo info (EXIF)", active = showInfo) {
                         showInfo = !showInfo
-                        if (showInfo) showEditor = false
                     }
                     GlassActionSlot(OneUiIcons.Share, "Share") {
                         when {
@@ -983,6 +1035,21 @@ private fun PhotoViewerContent(
                         }
                     }
                 }
+            }
+        }
+
+        // Floating EXIF Metadata Card when toggled while editing (never closes the editor dock)
+        AnimatedVisibility(
+            visible = showInfo && showEditor && decoded != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 68.dp, start = 16.dp, end = 16.dp),
+        ) {
+            decoded?.let { d ->
+                ExifGlassCard(meta = d.metadata, usedPreview = d.usedEmbeddedPreview)
             }
         }
 
@@ -1185,6 +1252,11 @@ private fun RawStudioStandaloneHome(
     var loading by remember { mutableStateOf(true) }
     var rawOnly by remember { mutableStateOf(false) }
 
+    // Back gesture should never close RAW Studio: reset filter if active, otherwise stay open.
+    BackHandler(enabled = true) {
+        if (rawOnly) rawOnly = false
+    }
+
     LaunchedEffect(Unit) {
         val found = withContext(Dispatchers.IO) {
             val root = Environment.getExternalStorageDirectory()
@@ -1284,7 +1356,7 @@ private fun RawStudioStandaloneHome(
                     LaunchedEffect(file.absolutePath, isRaw) {
                         if (isRaw) {
                             thumbModel = withContext(Dispatchers.IO) {
-                                PhotoFormatEngine.getOrCreateLowResThumbnail(ctx, file, file.lastModified(), targetPx = 192)
+                                PhotoFormatEngine.getOrCreateLowResThumbnail(ctx, file, file.lastModified(), targetPx = 512)
                             }
                         }
                     }

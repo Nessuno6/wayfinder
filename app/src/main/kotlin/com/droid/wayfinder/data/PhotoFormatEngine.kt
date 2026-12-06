@@ -212,14 +212,21 @@ object PhotoFormatEngine {
         targetPx: Int = 128,
     ): File? {
         val cacheDir = File(context.cacheDir, "raw_thumbs").apply { mkdirs() }
-        val key = "${sourceFile.absolutePath.hashCode().toUInt().toString(16)}_${sourceFile.length()}_$modifiedMs.jpg"
+        val key = "${sourceFile.absolutePath.hashCode().toUInt().toString(16)}_${sourceFile.length()}_${modifiedMs}_${targetPx}.jpg"
         val cached = File(cacheDir, key)
         if (cached.isFile && cached.length() > 0L) return cached
 
         val exif = runCatching { ExifInterface(sourceFile.absolutePath) }.getOrNull()
-        var bmp: Bitmap? = runCatching {
+        val exifThumb: Bitmap? = runCatching {
             exif?.thumbnailBitmap?.let { applyExifOrientation(it, exif) }
         }.getOrNull()
+
+        val minAcceptablePx = (targetPx * 0.75f).roundToInt()
+        var bmp: Bitmap? = if (exifThumb != null && max(exifThumb.width, exifThumb.height) >= minAcceptablePx) {
+            exifThumb
+        } else {
+            null
+        }
 
         if (bmp == null) {
             bmp = runCatching {
@@ -228,13 +235,18 @@ object PhotoFormatEngine {
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     val w = info.size.width.coerceAtLeast(1)
                     val h = info.size.height.coerceAtLeast(1)
-                    val scale = targetPx.toFloat() / max(w, h).toFloat()
+                    val scale = (targetPx.toFloat() / max(w, h).toFloat()).coerceAtMost(1f)
                     decoder.setTargetSize(
                         (w * scale).roundToInt().coerceAtLeast(1),
                         (h * scale).roundToInt().coerceAtLeast(1),
                     )
                 }
             }.getOrNull()
+            if (bmp != null) {
+                exifThumb?.recycle()
+            } else {
+                bmp = exifThumb
+            }
         }
 
         val finalBmp = bmp ?: return null
@@ -249,9 +261,10 @@ object PhotoFormatEngine {
                 )
             } else finalBmp
 
+            val jpegQuality = if (targetPx >= 320) 88 else 72
             val tmp = File(cacheDir, "$key.tmp")
             FileOutputStream(tmp).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                scaled.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
                 out.flush()
             }
             if (scaled !== finalBmp) scaled.recycle()

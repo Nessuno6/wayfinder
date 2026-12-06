@@ -54,6 +54,7 @@ object OneUiIcons {
     @DrawableRes val ViewColumns = R.drawable.oui_view_columns
     @DrawableRes val SplitView = R.drawable.oui_ic_split_view
     @DrawableRes val DetailsPane = R.drawable.oui_details_pane
+    @DrawableRes val Info = R.drawable.oui_info
     @DrawableRes val MoreHoriz = R.drawable.oui_more_horiz
     @DrawableRes val Search = R.drawable.oui_search
     @DrawableRes val Back = R.drawable.oui_back

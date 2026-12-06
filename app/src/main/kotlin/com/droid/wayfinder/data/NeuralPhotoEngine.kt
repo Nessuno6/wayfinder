@@ -24,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.CompatibilityList
+import org.tensorflow.lite.gpu.GpuDelegate
+import org.tensorflow.lite.nnapi.NnApiDelegate
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -105,85 +108,114 @@ object NeuralPhotoEngine {
      * and returns a smoothly upscaled Sky probability mask Bitmap (R channel = sky 0..255)
      * paired with sky coverage percentage (0..100).
      */
-    private fun runSegFormerSkySegmentation(context: Context, source: Bitmap, outW: Int, outH: Int): Pair<Bitmap, Int>? {
+    private fun runSegFormerSkySegmentation(context: Context, source: Bitmap, outW: Int, outH: Int): Triple<Bitmap, Int, String>? {
         val modelBuf = loadSegFormerModel(context) ?: return null
-        return runCatching {
-            val opts = Interpreter.Options().apply {
-                numThreads = 4
-                useXNNPACK = true
-            }
-            Interpreter(modelBuf, opts).use { interpreter ->
-                // Prepare [1, 512, 512, 3] UINT8 RGB input buffer
-                val resized = Bitmap.createScaledBitmap(source, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE, true)
-                val px = IntArray(SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE)
-                resized.getPixels(px, 0, SEGFORMER_INPUT_SIZE, 0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE)
-                if (resized !== source) resized.recycle()
+        // Prepare [1, 512, 512, 3] UINT8 RGB input buffer once so fallback retries are instant.
+        val resized = Bitmap.createScaledBitmap(source, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE, true)
+        val px = IntArray(SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE)
+        resized.getPixels(px, 0, SEGFORMER_INPUT_SIZE, 0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE)
+        if (resized !== source) resized.recycle()
 
-                val inputBuf = ByteBuffer.allocateDirect(SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE * 3)
-                    .order(ByteOrder.nativeOrder())
-                for (p in px) {
-                    inputBuf.put(((p ushr 16) and 0xFF).toByte())
-                    inputBuf.put(((p ushr 8) and 0xFF).toByte())
-                    inputBuf.put((p and 0xFF).toByte())
-                }
-                inputBuf.rewind()
+        val inputBuf = ByteBuffer.allocateDirect(SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE * 3)
+            .order(ByteOrder.nativeOrder())
+        for (p in px) {
+            inputBuf.put(((p ushr 16) and 0xFF).toByte())
+            inputBuf.put(((p ushr 8) and 0xFF).toByte())
+            inputBuf.put((p and 0xFF).toByte())
+        }
 
-                // Output: [1, 128, 128, 150] UINT8 logits
-                val outTensor = interpreter.getOutputTensor(0)
-                val qParams = outTensor.quantizationParams()
-                val scale = if (qParams.scale > 0f) qParams.scale else 0.186588f
-                val outBytes = ByteBuffer.allocateDirect(SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE * ADE20K_NUM_CLASSES)
-                    .order(ByteOrder.nativeOrder())
-
-                interpreter.run(inputBuf, outBytes)
-                outBytes.rewind()
-                val raw = ByteArray(outBytes.remaining())
-                outBytes.get(raw)
-
-                val mask128 = Bitmap.createBitmap(SEGFORMER_OUT_SIZE, SEGFORMER_OUT_SIZE, Bitmap.Config.ARGB_8888)
-                val maskPx = IntArray(SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE)
-                var skyPixels = 0
-
-                for (i in 0 until SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE) {
-                    val base = i * ADE20K_NUM_CLASSES
-                    var bestClass = 0
-                    var bestVal = -1
-                    var secondVal = -1
-                    val skyRaw = raw[base + ADE20K_CLASS_SKY].toInt() and 0xFF
-
-                    for (c in 0 until ADE20K_NUM_CLASSES) {
-                        val v = raw[base + c].toInt() and 0xFF
-                        if (v > bestVal) {
-                            secondVal = bestVal
-                            bestVal = v
-                            bestClass = c
-                        } else if (v > secondVal) {
-                            secondVal = v
+        // Try hardware accelerators in priority order:
+        // 1. NNAPI -> routes W8A8 INT8 directly to Snapdragon HTP, MediaTek NeuroPilot APU, Tensor TPU, or Exynos NPU
+        // 2. GPU   -> Adreno / ARM Immortalis-Mali / Samsung Xclipse
+        // 3. CPU   -> 4-thread ARM64 XNNPACK NEON fallback
+        val backends = listOf("NPU/NNAPI", "GPU", "CPU")
+        for (backend in backends) {
+            var nnApiDelegate: NnApiDelegate? = null
+            var gpuDelegate: GpuDelegate? = null
+            try {
+                val opts = Interpreter.Options().apply {
+                    numThreads = 4
+                    when (backend) {
+                        "NPU/NNAPI" -> {
+                            val nnOpts = NnApiDelegate.Options().apply {
+                                setExecutionPreference(NnApiDelegate.Options.EXECUTION_PREFERENCE_SUSTAINED_SPEED)
+                                setAllowFp16(true)
+                                setUseNnapiCpu(false)
+                            }
+                            nnApiDelegate = NnApiDelegate(nnOpts)
+                            addDelegate(nnApiDelegate)
+                        }
+                        "GPU" -> {
+                            if (!CompatibilityList().isDelegateSupportedOnThisDevice) continue
+                            gpuDelegate = GpuDelegate()
+                            addDelegate(gpuDelegate)
+                        }
+                        else -> {
+                            useXNNPACK = true
                         }
                     }
-
-                    // Soft probability for class 2 (sky) using logit margin against the top competing class
-                    val prob: Float = if (bestClass == ADE20K_CLASS_SKY) {
-                        val margin = (skyRaw - secondVal) * scale
-                        (1f / (1f + exp(-margin.coerceIn(-6f, 6f))))
-                    } else {
-                        val margin = (skyRaw - bestVal) * scale
-                        if (margin > -2.0f) (1f / (1f + exp(-margin))) * 0.5f else 0f
-                    }
-                    val v = (prob.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-                    if (v > 127) skyPixels++
-                    maskPx[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
                 }
-                mask128.setPixels(maskPx, 0, SEGFORMER_OUT_SIZE, 0, 0, SEGFORMER_OUT_SIZE, SEGFORMER_OUT_SIZE)
+                Interpreter(modelBuf, opts).use { interpreter ->
+                    inputBuf.rewind()
+                    val outTensor = interpreter.getOutputTensor(0)
+                    val qParams = outTensor.quantizationParams()
+                    val scale = if (qParams.scale > 0f) qParams.scale else 0.186588f
+                    val outBytes = ByteBuffer.allocateDirect(SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE * ADE20K_NUM_CLASSES)
+                        .order(ByteOrder.nativeOrder())
 
-                val upscaled = Bitmap.createScaledBitmap(mask128, outW, outH, true)
-                mask128.recycle()
-                val coveragePct = ((skyPixels * 100f) / (SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE)).roundToInt()
-                upscaled to coveragePct
+                    interpreter.run(inputBuf, outBytes)
+                    outBytes.rewind()
+                    val raw = ByteArray(outBytes.remaining())
+                    outBytes.get(raw)
+
+                    val mask128 = Bitmap.createBitmap(SEGFORMER_OUT_SIZE, SEGFORMER_OUT_SIZE, Bitmap.Config.ARGB_8888)
+                    val maskPx = IntArray(SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE)
+                    var skyPixels = 0
+
+                    for (i in 0 until SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE) {
+                        val base = i * ADE20K_NUM_CLASSES
+                        var bestClass = 0
+                        var bestVal = -1
+                        var secondVal = -1
+                        val skyRaw = raw[base + ADE20K_CLASS_SKY].toInt() and 0xFF
+
+                        for (c in 0 until ADE20K_NUM_CLASSES) {
+                            val v = raw[base + c].toInt() and 0xFF
+                            if (v > bestVal) {
+                                secondVal = bestVal
+                                bestVal = v
+                                bestClass = c
+                            } else if (v > secondVal) {
+                                secondVal = v
+                            }
+                        }
+
+                        val prob: Float = if (bestClass == ADE20K_CLASS_SKY) {
+                            val margin = (skyRaw - secondVal) * scale
+                            (1f / (1f + exp(-margin.coerceIn(-6f, 6f))))
+                        } else {
+                            val margin = (skyRaw - bestVal) * scale
+                            if (margin > -2.0f) (1f / (1f + exp(-margin))) * 0.5f else 0f
+                        }
+                        val v = (prob.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+                        if (v > 127) skyPixels++
+                        maskPx[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                    }
+                    mask128.setPixels(maskPx, 0, SEGFORMER_OUT_SIZE, 0, 0, SEGFORMER_OUT_SIZE, SEGFORMER_OUT_SIZE)
+
+                    val upscaled = Bitmap.createScaledBitmap(mask128, outW, outH, true)
+                    mask128.recycle()
+                    val coveragePct = ((skyPixels * 100f) / (SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE)).roundToInt()
+                    return Triple(upscaled, coveragePct, backend)
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "SegFormer $backend delegate unavailable, falling back: ${e.message}")
+            } finally {
+                runCatching { nnApiDelegate?.close() }
+                runCatching { gpuDelegate?.close() }
             }
-        }.onFailure { e ->
-            Log.e(TAG, "SegFormer sky segmentation failed: ${e.message}", e)
-        }.getOrNull()
+        }
+        return null
     }
 
     suspend fun analyzeScene(context: Context, source: Bitmap): NeuralSceneAnalysis = withContext(Dispatchers.Default) {
@@ -197,10 +229,12 @@ object NeuralPhotoEngine {
             source
         }
 
-        // 1. Real Semantic Sky Segmentation via Qualcomm SegFormer-Base ADE20K (LiteRT)
+        // 1. Real Semantic Sky Segmentation via SegFormer-Base ADE20K (LiteRT NNAPI/GPU/CPU)
         val skyResult = runSegFormerSkySegmentation(context, scaled, w, h)
         val skyBitmap = skyResult?.first
         val skyCoverage = skyResult?.second ?: 0
+        val activeBackend = skyResult?.third
+        val accelDisplay = if (activeBackend != null) "$accel [$activeBackend]" else accel
 
         val inputImage = InputImage.fromBitmap(scaled, 0)
 
@@ -360,7 +394,7 @@ object NeuralPhotoEngine {
             hasSkyMask = skyBitmap != null,
             skyCoveragePercent = skyCoverage,
             faceCount = faceCount,
-            acceleratorLabel = accel,
+            acceleratorLabel = accelDisplay,
         )
     }
 }

@@ -147,4 +147,46 @@ class PhotoAndVideoPluginsTest {
         val roundTripped = DocxEngine.readStream(java.io.ByteArrayInputStream(baos.toByteArray()))
         assertEquals(original, roundTripped)
     }
+
+    @Test
+    fun folderSyncEngine_backupMirrorAndTwoWay() {
+        val base = java.nio.file.Files.createTempDirectory("wf_sync_test").toFile()
+        try {
+            val src = java.io.File(base, "src").apply { mkdirs() }
+            val dst = java.io.File(base, "dst").apply { mkdirs() }
+
+            java.io.File(src, "a.txt").writeText("hello world")
+            java.io.File(src, ".hidden").writeText("secret")
+            java.io.File(dst, "extra.txt").writeText("only in dst")
+
+            // 1. One-Way Backup: copies a.txt, ignores .hidden, keeps extra.txt
+            val backupProfile = SyncProfile(name = "Backup", sourcePath = src.absolutePath, targetPath = dst.absolutePath, mode = SyncMode.Backup, ignoreHidden = true)
+            val backupPlan = FolderSyncEngine.buildPlan(backupProfile).getOrThrow()
+            assertEquals(1, backupPlan.copyToTargetCount)
+            assertEquals(0, backupPlan.deleteCount)
+            val backupRes = FolderSyncEngine.executePlan(backupProfile, backupPlan)
+            assertEquals(1, backupRes.copiedCount)
+            assertTrue(java.io.File(dst, "a.txt").exists())
+            assertFalse(java.io.File(dst, ".hidden").exists())
+            assertTrue(java.io.File(dst, "extra.txt").exists())
+
+            // 2. Two-Way Sync: pulls extra.txt back to src
+            val twoWayProfile = backupProfile.copy(mode = SyncMode.TwoWay)
+            val twoWayPlan = FolderSyncEngine.buildPlan(twoWayProfile).getOrThrow()
+            assertEquals(1, twoWayPlan.copyToSourceCount)
+            FolderSyncEngine.executePlan(twoWayProfile, twoWayPlan)
+            assertTrue(java.io.File(src, "extra.txt").exists())
+
+            // 3. One-Way Mirror: deleting extra.txt from src removes it from dst
+            java.io.File(src, "extra.txt").delete()
+            val mirrorProfile = backupProfile.copy(mode = SyncMode.Mirror)
+            val mirrorPlan = FolderSyncEngine.buildPlan(mirrorProfile).getOrThrow()
+            assertEquals(1, mirrorPlan.deleteCount)
+            val mirrorRes = FolderSyncEngine.executePlan(mirrorProfile, mirrorPlan)
+            assertEquals(1, mirrorRes.deletedCount)
+            assertFalse(java.io.File(dst, "extra.txt").exists())
+        } finally {
+            base.deleteRecursively()
+        }
+    }
 }

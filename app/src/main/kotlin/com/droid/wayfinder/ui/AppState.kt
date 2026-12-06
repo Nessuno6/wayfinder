@@ -97,6 +97,8 @@ sealed interface Dialog {
     data class TextEditor(val path: String, val readOnly: Boolean = false) : Dialog
     /** Disk usage / Storage Analyzer (`Ctrl+Shift+U`). */
     data class StorageAnalyzer(val rootPath: String) : Dialog
+    /** Folder Sync & Backup (One-Way Backup, Mirror, Two-Way Sync). */
+    data class FolderSync(val initialSourcePath: String) : Dialog
     /** In-app GitHub Releases updater dialog (`Nessuno6/wayfinder`). */
     data class GitHubUpdate(
         val release: com.droid.wayfinder.data.GitHubReleaseInfo,

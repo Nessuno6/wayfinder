@@ -220,6 +220,12 @@ internal class BrowserToolsController(private val vm: BrowserViewModel) {
         vm.showDialog(Dialog.StorageAnalyzer(target))
     }
 
+    fun openFolderSync(path: String? = null) {
+        val candidate = path ?: vm._state.value.active.path
+        val target = if (FsPath.isLocalFile(candidate) && File(candidate).isDirectory) candidate else vm.primary
+        vm.showDialog(Dialog.FolderSync(target))
+    }
+
     fun refreshPrivilegedAccess(probeRoot: Boolean = false) {
         vm.viewModelScope.launch(Dispatchers.IO) {
             val backend = vm.privilegedAccess.detectBackend(probeRoot = probeRoot)

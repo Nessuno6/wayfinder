@@ -1033,6 +1033,13 @@ private fun PhoneToolsScreen(
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
                     PhoneLocationRow(
+                        iconRes = OneUiIcons.Refresh,
+                        label = "Folder Sync & Backup",
+                        subtitle = "One-Way Backup, Mirror & Two-Way Sync",
+                        onClick = { vm.openFolderSync() },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
+                    PhoneLocationRow(
                         iconRes = OneUiIcons.Connections,
                         label = "Connect to Server",
                         subtitle = "Mount SMB, SFTP, WebDAV, or FTP",

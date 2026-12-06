@@ -458,6 +458,7 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     suspend fun loadFileText(path: String): Result<String> = toolsCtl.loadFileText(path)
     suspend fun saveFileText(path: String, text: String): Result<Unit> = toolsCtl.saveFileText(path, text)
     fun openStorageAnalyzer(path: String? = null) = toolsCtl.openStorageAnalyzer(path)
+    fun openFolderSync(path: String? = null) = toolsCtl.openFolderSync(path)
     fun refreshPrivilegedAccess(probeRoot: Boolean = false) = toolsCtl.refreshPrivilegedAccess(probeRoot)
     fun requestShizukuOrRoot() = toolsCtl.requestShizukuOrRoot()
     fun setShortcutBinding(action: ShortcutAction, combo: KeyCombo?) = toolsCtl.setShortcutBinding(action, combo)

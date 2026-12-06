@@ -168,6 +168,11 @@ fun Dialogs(vm: BrowserViewModel, s: AppState) {
             onRevealFile = { vm.showInEnclosingFolder(it) },
             onDismiss = vm::dismissDialog,
         )
+        is Dialog.FolderSync -> FolderSyncDialog(
+            initialSourcePath = d.initialSourcePath,
+            onSyncCompleted = { vm.refresh() },
+            onDismiss = vm::dismissDialog,
+        )
         is Dialog.GitHubUpdate -> AlertDialog(
             onDismissRequest = { if (!d.downloading) vm.dismissDialog() },
             shape = com.droid.wayfinder.ui.theme.OneUiShapes.Panel,

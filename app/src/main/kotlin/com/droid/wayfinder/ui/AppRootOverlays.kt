@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -266,6 +267,7 @@ internal fun OneUiFloatingActionPill(vm: BrowserViewModel, s: AppState, modifier
         ) {
             OneUiPillAction(Icons.Outlined.Terminal, "Terminal (Ctrl+`)") { vm.toggleTerminal() }
             OneUiPillAction(Icons.Outlined.PieChart, "Storage Analyzer (Ctrl+Shift+U)") { vm.openStorageAnalyzer() }
+            OneUiPillAction(Icons.Outlined.Sync, "Folder Sync & Backup") { vm.openFolderSync() }
             OneUiPillAction(Icons.Outlined.Dns, "Connect Server / SFTP (Ctrl+Shift+K)") { vm.showConnectDialog() }
             OneUiPillAction(
                 Icons.Outlined.Shield,

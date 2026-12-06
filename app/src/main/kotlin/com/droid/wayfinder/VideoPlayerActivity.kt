@@ -22,6 +22,7 @@ import android.provider.OpenableColumns
 import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -252,6 +253,15 @@ class VideoPlayerActivity : ComponentActivity() {
             WayfinderTheme(dark = true) {
                 var selectedPath by remember { mutableStateOf(initialPath) }
                 var selectedUri by remember { mutableStateOf(initialUri) }
+
+                // Back gesture never closes Video Player: returns to Recent Videos Home instead.
+                BackHandler(enabled = true) {
+                    if (selectedPath != null || selectedUri != null) {
+                        activePlayerRef?.pause()
+                        selectedPath = null
+                        selectedUri = null
+                    }
+                }
 
                 val openVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                     if (uri != null) {

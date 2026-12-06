@@ -212,7 +212,12 @@ fun AppRoot(vm: BrowserViewModel) {
                     if (!focusCoord.focusFileList()) runCatching { rootFocus.requestFocus() }
                 }
             }
-            BackHandler(enabled = s.active.canGoBack) { vm.back() }
+            BackHandler(enabled = true) {
+                when {
+                    s.active.canGoBack -> vm.back()
+                    s.active.path != com.droid.wayfinder.data.FsPath.HOME_ROOT -> vm.navigate(com.droid.wayfinder.data.FsPath.HOME_ROOT)
+                }
+            }
 
             val currentAccessibilityManager by rememberUpdatedState(accessibilityManager)
 

@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -192,6 +193,13 @@ class NotepadActivity : ComponentActivity() {
                         intent.data == null
                 }
                 var showStandaloneHome by remember { mutableStateOf(launchedStandalone) }
+
+                // Back gesture never closes Notepad: returns to Notepad Home instead.
+                BackHandler(enabled = true) {
+                    if (!showStandaloneHome) {
+                        showStandaloneHome = true
+                    }
+                }
 
                 fun updateTab(id: Long, transform: (NotepadTab) -> NotepadTab) {
                     val idx = tabs.indexOfFirst { it.id == id }

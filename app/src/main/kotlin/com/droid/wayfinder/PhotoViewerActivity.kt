@@ -511,6 +511,8 @@ private fun PhotoViewerContent(
                                     adj = activeAdj,
                                     widthPx = imageBoxSize.width.toFloat(),
                                     heightPx = imageBoxSize.height.toFloat(),
+                                    bitmapWidth = bmp.width,
+                                    bitmapHeight = bmp.height,
                                     isHdr = isHdr,
                                     sceneAnalysis = sceneAnalysis,
                                 )?.asComposeRenderEffect()

@@ -162,11 +162,19 @@ object PhotoEditorEngine {
         }
     }
 
+    private val fallbackSkyBitmap: Bitmap by lazy {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+            setPixel(0, 0, android.graphics.Color.argb(255, 0, 0, 0))
+        }
+    }
+
     private const val AGSL_SHADER = """
         uniform shader image;
         uniform shader aiMask;
+        uniform shader skyMaskTex;
         uniform float hasAiSubject;
         uniform float hasAiFace;
+        uniform float hasAiSky;
         uniform float2 resolution;
         uniform float exposureMul;
         uniform float contrast;
@@ -305,19 +313,18 @@ object PhotoEditorEngine {
                 }
             }
 
-            // 2. Subject-Aware Sky Replacement + Auto Scene Color Match
+            // 2. Real Semantic Sky Replacement (Qualcomm SegFormer-Base ADE20K class 2 = sky) + Scene Color Match
             if (skyPreset > 0.5 && skyStr > 0.01) {
-                float lum = lumaOf(c);
-                float upperMask = 1.0 - smoothstep(0.30, 0.68, uv.y);
-                float brightMask = smoothstep(0.32, 0.62, lum);
                 float bgProtect = hasAiSubject > 0.5 ? (1.0 - subjMask) : 1.0;
-                float skyMask = clamp(upperMask * brightMask * bgProtect, 0.0, 1.0);
+                float skyMask = hasAiSky > 0.5
+                    ? clamp(float(skyMaskTex.eval(fragCoord).r) * bgProtect, 0.0, 1.0)
+                    : 0.0;
                 float3 newSky = evalSkyColor(uv, skyPreset);
                 c = mix(c, newSky, skyMask * skyStr);
 
-                if (skyMatch > 0.01) {
+                if (skyMatch > 0.01 && skyMask < 0.95) {
                     float3 avgSky = evalSkyColor(float2(0.5, 0.45), skyPreset);
-                    float3 matchTint = mix(float3(1.0), clamp(avgSky * 1.25, 0.65, 1.38), skyMatch * 0.42 * (1.0 - skyMask));
+                    float3 matchTint = mix(float3(1.0), clamp(avgSky * 1.25, 0.65, 1.38), skyMatch * 0.35 * (1.0 - skyMask));
                     c *= matchTint;
                 }
             }
@@ -411,6 +418,8 @@ object PhotoEditorEngine {
         adj: PhotoAdjustments,
         widthPx: Float,
         heightPx: Float,
+        bitmapWidth: Int = 0,
+        bitmapHeight: Int = 0,
         isHdr: Boolean = false,
         sceneAnalysis: NeuralSceneAnalysis? = null,
     ): RenderEffect? {
@@ -420,15 +429,40 @@ object PhotoEditorEngine {
             val safeW = max(widthPx, 1f)
             val safeH = max(heightPx, 1f)
 
+            // Compute exact ContentScale.Fit destination rect inside the Image composable so masks align pixel-perfectly
+            val dstW: Float
+            val dstH: Float
+            val dstLeft: Float
+            val dstTop: Float
+            if (bitmapWidth > 0 && bitmapHeight > 0) {
+                val fitScale = min(safeW / bitmapWidth.toFloat(), safeH / bitmapHeight.toFloat())
+                dstW = bitmapWidth * fitScale
+                dstH = bitmapHeight * fitScale
+                dstLeft = (safeW - dstW) * 0.5f
+                dstTop = (safeH - dstH) * 0.5f
+            } else {
+                dstW = safeW; dstH = safeH; dstLeft = 0f; dstTop = 0f
+            }
+
             val maskBmp = sceneAnalysis?.maskBitmap ?: fallbackMaskBitmap
             val maskShader = BitmapShader(maskBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            val m = Matrix().apply {
-                setScale(safeW / maskBmp.width.coerceAtLeast(1), safeH / maskBmp.height.coerceAtLeast(1))
-            }
-            maskShader.setLocalMatrix(m)
+            maskShader.setLocalMatrix(Matrix().apply {
+                setScale(dstW / maskBmp.width.coerceAtLeast(1), dstH / maskBmp.height.coerceAtLeast(1))
+                postTranslate(dstLeft, dstTop)
+            })
             shader.setInputShader("aiMask", maskShader)
+
+            val skyBmp = sceneAnalysis?.skyMaskBitmap ?: fallbackSkyBitmap
+            val skyShader = BitmapShader(skyBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            skyShader.setLocalMatrix(Matrix().apply {
+                setScale(dstW / skyBmp.width.coerceAtLeast(1), dstH / skyBmp.height.coerceAtLeast(1))
+                postTranslate(dstLeft, dstTop)
+            })
+            shader.setInputShader("skyMaskTex", skyShader)
+
             shader.setFloatUniform("hasAiSubject", if (sceneAnalysis?.hasSubjectMask == true) 1f else 0f)
             shader.setFloatUniform("hasAiFace", if ((sceneAnalysis?.faceCount ?: 0) > 0) 1f else 0f)
+            shader.setFloatUniform("hasAiSky", if (sceneAnalysis?.hasSkyMask == true) 1f else 0f)
 
             shader.setFloatUniform("resolution", safeW, safeH)
             shader.setFloatUniform("exposureMul", 2f.pow(adj.exposureEv))

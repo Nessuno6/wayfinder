@@ -23,33 +23,54 @@ import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import org.tensorflow.lite.Interpreter
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.MappedByteBuffer
+import java.nio.channels.FileChannel
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Packed on-device neural analysis masks for a photo:
- * - [maskBitmap] (ARGB_8888, ~512px max side) encodes three neural probability masks:
- *   - Red channel   (R): Foreground Subject mask from ML Kit Subject Segmentation (0=background/sky, 255=subject)
+ * Packed on-device neural analysis masks for a photo (all with opaque alpha = 255 to avoid
+ * Skia premultiplication artifacts in BitmapShader):
+ * - [maskBitmap] (ARGB_8888):
+ *   - Red channel   (R): Foreground Subject mask from ML Kit Subject Segmentation
  *   - Green channel (G): Face Skin mask from ML Kit Face Contours (face oval minus eyes/eyebrows/lips)
  *   - Blue channel  (B): Cheek & Lip Makeup mask from ML Kit Face Contours
+ * - [skyMaskBitmap] (ARGB_8888):
+ *   - Red channel   (R): Real semantic Sky mask from Qualcomm AI Hub SegFormer-Base ADE20K (class 2 = sky)
  */
 data class NeuralSceneAnalysis(
     val maskBitmap: Bitmap,
+    val skyMaskBitmap: Bitmap?,
     val hasSubjectMask: Boolean,
+    val hasSkyMask: Boolean,
+    val skyCoveragePercent: Int,
     val faceCount: Int,
     val acceleratorLabel: String,
 )
 
 /**
- * On-device Neural Vision Engine powered by Google Play Services ML Kit / LiteRT, which dynamically
- * delivers hardware-tuned delegates for Qualcomm Snapdragon (Hexagon NPU / Adreno GPU) and
- * MediaTek Dimensity (NeuroPilot APU / Immortalis GPU).
+ * On-device Neural Vision Engine combining:
+ * 1. **Qualcomm AI Hub SegFormer-Base ADE20K (W8A8 LiteRT)** for true semantic Sky Segmentation (class 2 = sky),
+ *    working on day, sunset, overcast, and dark night skies without confusing streetlamps or windows.
+ * 2. **Google Play Services ML Kit Subject Segmentation** (Snapdragon NPU / MediaTek NeuroPilot accelerated).
+ * 3. **Google Play Services ML Kit Face Contour Detection** (accurate face skin, cheek & lip masks).
  */
 object NeuralPhotoEngine {
     private const val TAG = "NeuralPhotoEngine"
     private const val ANALYSIS_MAX_DIM = 512
+    private const val SEGFORMER_ASSET = "ai/segformer_base.tflite"
+    private const val SEGFORMER_INPUT_SIZE = 512
+    private const val SEGFORMER_OUT_SIZE = 128
+    private const val ADE20K_NUM_CLASSES = 150
+    private const val ADE20K_CLASS_SKY = 2
 
-    /** Returns a user-facing hardware accelerator badge based on the device SoC. */
+    @Volatile private var cachedSegFormerModel: MappedByteBuffer? = null
+
     fun detectAcceleratorLabel(): String {
         val mfg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER.orEmpty() else ""
         val model = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL.orEmpty() else ""
@@ -66,10 +87,105 @@ object NeuralPhotoEngine {
         }
     }
 
+    private fun loadSegFormerModel(context: Context): MappedByteBuffer? {
+        cachedSegFormerModel?.let { return it }
+        return runCatching {
+            context.assets.openFd(SEGFORMER_ASSET).use { fd ->
+                FileInputStream(fd.fileDescriptor).use { fis ->
+                    fis.channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+                }
+            }.also { cachedSegFormerModel = it }
+        }.onFailure { e ->
+            Log.e(TAG, "Failed to mmap $SEGFORMER_ASSET: ${e.message}", e)
+        }.getOrNull()
+    }
+
     /**
-     * Runs on-device Subject Segmentation + Face Contour Detection on [source] and returns a packed
-     * RGB [NeuralSceneAnalysis] mask bitmap for real-time AGSL GPU & CPU editing.
+     * Runs Qualcomm SegFormer-Base ADE20K (UINT8 W8A8, 512x512 -> 128x128x150) via LiteRT
+     * and returns a smoothly upscaled Sky probability mask Bitmap (R channel = sky 0..255)
+     * paired with sky coverage percentage (0..100).
      */
+    private fun runSegFormerSkySegmentation(context: Context, source: Bitmap, outW: Int, outH: Int): Pair<Bitmap, Int>? {
+        val modelBuf = loadSegFormerModel(context) ?: return null
+        return runCatching {
+            val opts = Interpreter.Options().apply {
+                numThreads = 4
+                useXNNPACK = true
+            }
+            Interpreter(modelBuf, opts).use { interpreter ->
+                // Prepare [1, 512, 512, 3] UINT8 RGB input buffer
+                val resized = Bitmap.createScaledBitmap(source, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE, true)
+                val px = IntArray(SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE)
+                resized.getPixels(px, 0, SEGFORMER_INPUT_SIZE, 0, 0, SEGFORMER_INPUT_SIZE, SEGFORMER_INPUT_SIZE)
+                if (resized !== source) resized.recycle()
+
+                val inputBuf = ByteBuffer.allocateDirect(SEGFORMER_INPUT_SIZE * SEGFORMER_INPUT_SIZE * 3)
+                    .order(ByteOrder.nativeOrder())
+                for (p in px) {
+                    inputBuf.put(((p ushr 16) and 0xFF).toByte())
+                    inputBuf.put(((p ushr 8) and 0xFF).toByte())
+                    inputBuf.put((p and 0xFF).toByte())
+                }
+                inputBuf.rewind()
+
+                // Output: [1, 128, 128, 150] UINT8 logits
+                val outTensor = interpreter.getOutputTensor(0)
+                val qParams = outTensor.quantizationParams()
+                val scale = if (qParams.scale > 0f) qParams.scale else 0.186588f
+                val outBytes = ByteBuffer.allocateDirect(SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE * ADE20K_NUM_CLASSES)
+                    .order(ByteOrder.nativeOrder())
+
+                interpreter.run(inputBuf, outBytes)
+                outBytes.rewind()
+                val raw = ByteArray(outBytes.remaining())
+                outBytes.get(raw)
+
+                val mask128 = Bitmap.createBitmap(SEGFORMER_OUT_SIZE, SEGFORMER_OUT_SIZE, Bitmap.Config.ARGB_8888)
+                val maskPx = IntArray(SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE)
+                var skyPixels = 0
+
+                for (i in 0 until SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE) {
+                    val base = i * ADE20K_NUM_CLASSES
+                    var bestClass = 0
+                    var bestVal = -1
+                    var secondVal = -1
+                    val skyRaw = raw[base + ADE20K_CLASS_SKY].toInt() and 0xFF
+
+                    for (c in 0 until ADE20K_NUM_CLASSES) {
+                        val v = raw[base + c].toInt() and 0xFF
+                        if (v > bestVal) {
+                            secondVal = bestVal
+                            bestVal = v
+                            bestClass = c
+                        } else if (v > secondVal) {
+                            secondVal = v
+                        }
+                    }
+
+                    // Soft probability for class 2 (sky) using logit margin against the top competing class
+                    val prob: Float = if (bestClass == ADE20K_CLASS_SKY) {
+                        val margin = (skyRaw - secondVal) * scale
+                        (1f / (1f + exp(-margin.coerceIn(-6f, 6f))))
+                    } else {
+                        val margin = (skyRaw - bestVal) * scale
+                        if (margin > -2.0f) (1f / (1f + exp(-margin))) * 0.5f else 0f
+                    }
+                    val v = (prob.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+                    if (v > 127) skyPixels++
+                    maskPx[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                }
+                mask128.setPixels(maskPx, 0, SEGFORMER_OUT_SIZE, 0, 0, SEGFORMER_OUT_SIZE, SEGFORMER_OUT_SIZE)
+
+                val upscaled = Bitmap.createScaledBitmap(mask128, outW, outH, true)
+                mask128.recycle()
+                val coveragePct = ((skyPixels * 100f) / (SEGFORMER_OUT_SIZE * SEGFORMER_OUT_SIZE)).roundToInt()
+                upscaled to coveragePct
+            }
+        }.onFailure { e ->
+            Log.e(TAG, "SegFormer sky segmentation failed: ${e.message}", e)
+        }.getOrNull()
+    }
+
     suspend fun analyzeScene(context: Context, source: Bitmap): NeuralSceneAnalysis = withContext(Dispatchers.Default) {
         val accel = detectAcceleratorLabel()
         val scale = (ANALYSIS_MAX_DIM.toFloat() / max(source.width, source.height).coerceAtLeast(1)).coerceAtMost(1f)
@@ -81,9 +197,14 @@ object NeuralPhotoEngine {
             source
         }
 
+        // 1. Real Semantic Sky Segmentation via Qualcomm SegFormer-Base ADE20K (LiteRT)
+        val skyResult = runSegFormerSkySegmentation(context, scaled, w, h)
+        val skyBitmap = skyResult?.first
+        val skyCoverage = skyResult?.second ?: 0
+
         val inputImage = InputImage.fromBitmap(scaled, 0)
 
-        // 1. Run ML Kit Subject Segmentation (Snapdragon / MediaTek NPU-accelerated via Play Services LiteRT)
+        // 2. Real Subject Segmentation via ML Kit (Snapdragon / MediaTek NPU via Play Services LiteRT)
         var subjectFloatMask: FloatArray? = null
         runCatching {
             val segOpts = SubjectSegmenterOptions.Builder()
@@ -104,10 +225,10 @@ object NeuralPhotoEngine {
                 segmenter.close()
             }
         }.onFailure { e ->
-            Log.w(TAG, "Subject segmentation unavailable (may still be downloading GMS model): ${e.message}")
+            Log.w(TAG, "Subject segmentation unavailable: ${e.message}")
         }
 
-        // 2. Run ML Kit Face Detection with full contours (face oval, eyes, cheeks, lips)
+        // 3. Real Face Contours via ML Kit
         val skinBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
         val makeupBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
         var faceCount = 0
@@ -152,16 +273,10 @@ object NeuralPhotoEngine {
                             }
                             skinCanvas.drawPath(path, fillPaint)
                         } else {
-                            // Fallback to face bounding box if contours weren't returned
                             val bb = face.boundingBox
-                            skinCanvas.drawOval(
-                                bb.left.toFloat(), bb.top.toFloat(),
-                                bb.right.toFloat(), bb.bottom.toFloat(),
-                                fillPaint,
-                            )
+                            skinCanvas.drawOval(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat(), fillPaint)
                         }
 
-                        // Cut out eyes & eyebrows from skin-smoothing mask so eyes remain razor sharp
                         listOf(
                             FaceContour.LEFT_EYE,
                             FaceContour.RIGHT_EYE,
@@ -179,7 +294,6 @@ object NeuralPhotoEngine {
                             }
                         }
 
-                        // Paint soft makeup mask on cheeks & lips
                         listOf(FaceContour.LEFT_CHEEK, FaceContour.RIGHT_CHEEK).forEach { cid ->
                             val pts = face.getContour(cid)?.points
                             if (!pts.isNullOrEmpty()) {
@@ -210,7 +324,7 @@ object NeuralPhotoEngine {
             Log.w(TAG, "Face detection unavailable: ${e.message}")
         }
 
-        // 3. Pack (R = Subject, G = Face Skin, B = Makeup) into a single ARGB_8888 mask bitmap
+        // Pack (R = Subject, G = Face Skin, B = Makeup, A = 255)
         val packed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val outPx = IntArray(w * h)
         val skinPx = IntArray(w * h)
@@ -225,11 +339,7 @@ object NeuralPhotoEngine {
             val r = if (subj != null) {
                 (subj[i].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
             } else {
-                // Fallback center-weighted subject prior if GMS subject model is still downloading
-                val x = (i % w).toFloat() / w - 0.5f
-                val y = (i / w).toFloat() / h - 0.52f
-                val d = (x * x * 1.4f + y * y * 1.2f)
-                ((1f - (d * 2.4f).coerceIn(0f, 1f)) * 255f).toInt()
+                0
             }
             val g = (skinPx[i] ushr 24) and 0xFF
             val b = (makeupPx[i] ushr 24) and 0xFF
@@ -245,7 +355,10 @@ object NeuralPhotoEngine {
 
         NeuralSceneAnalysis(
             maskBitmap = packed,
+            skyMaskBitmap = skyBitmap,
             hasSubjectMask = subj != null,
+            hasSkyMask = skyBitmap != null,
+            skyCoveragePercent = skyCoverage,
             faceCount = faceCount,
             acceleratorLabel = accel,
         )

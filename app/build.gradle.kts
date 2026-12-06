@@ -15,9 +15,13 @@ android {
     minSdk = 30
     targetSdk = 36
     // Bump every release. Google Play already has 13 (the Play build of v2.1), so releases continue monotonically.
-    versionCode = 44
-    versionName = "4.2.1"
+    versionCode = 45
+    versionName = "4.3"
     // Pure Kotlin/JVM app: no native libs, so the single APK runs on x86_64 and arm64-v8a.
+  }
+
+  androidResources {
+    noCompress += "tflite"
   }
 
   signingConfigs {
@@ -136,6 +140,9 @@ dependencies {
   implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
   implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+  // LiteRT (TensorFlow Lite) runtime for Qualcomm AI Hub SegFormer-Base ADE20K neural Sky Segmentation.
+  implementation("com.google.ai.edge.litert:litert:1.4.0")
+  implementation("com.google.ai.edge.litert:litert-gpu:1.4.0")
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

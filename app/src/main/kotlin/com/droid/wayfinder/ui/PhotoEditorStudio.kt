@@ -244,10 +244,11 @@ fun PhotoEditorStudioPanel(
             if (studioMode == StudioMode.Ai) {
                 val accelText = sceneAnalysis?.acceleratorLabel ?: remember { NeuralPhotoEngine.detectAcceleratorLabel() }
                 val statusText = when {
-                    analyzingScene -> "$accelText · Analyzing subject & faces…"
+                    analyzingScene -> "$accelText · Running SegFormer Sky + Subject/Face…"
                     sceneAnalysis != null -> buildString {
                         append(accelText)
-                        if (sceneAnalysis.hasSubjectMask) append(" · Subject mask")
+                        if (sceneAnalysis.hasSkyMask) append(" · Sky ${sceneAnalysis.skyCoveragePercent}%")
+                        if (sceneAnalysis.hasSubjectMask) append(" · Subject")
                         if (sceneAnalysis.faceCount > 0) append(" · ${sceneAnalysis.faceCount} face(s)")
                     }
                     else -> "$accelText · Ready"

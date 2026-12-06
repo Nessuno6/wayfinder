@@ -315,6 +315,7 @@
                 <data android:mimeType="application/json" />
                 <data android:mimeType="application/ld+json" />
                 <data android:mimeType="application/xml" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/javascript" />
             </intent-filter>
         </activity-alias>

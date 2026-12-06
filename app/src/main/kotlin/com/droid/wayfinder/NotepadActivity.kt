@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.droid.wayfinder.data.DocxEngine
 import com.droid.wayfinder.data.FsPath
 import com.droid.wayfinder.data.LineEnding
 import com.droid.wayfinder.data.NotepadDraftStore
@@ -514,6 +515,18 @@ class NotepadActivity : ComponentActivity() {
                                 )
                             }
                         },
+                        onExportDocx = { id ->
+                            val tab = tabs.firstOrNull { it.id == id } ?: return@NotepadScreen
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    DocxEngine.exportToDocx(tab.title, tab.text, tab.path?.let { File(it).parentFile })
+                                }
+                                statusMessage = res.fold(
+                                    onSuccess = { f -> "Exported ${f.name}" },
+                                    onFailure = { e -> "DOCX export failed: ${e.message}" },
+                                )
+                            }
+                        },
                         onUpdateTabText = { id, newText, pushUndo ->
                             statusMessage = null
                             updateTab(id) { cur ->
@@ -607,41 +620,65 @@ class NotepadActivity : ComponentActivity() {
     private suspend fun loadLocalFile(path: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val f = File(path)
-            if (f.length() > MAX_BYTES) throw IOException("File is larger than 4 MB")
-            f.readText(Charsets.UTF_8)
+            if (DocxEngine.isDocxFile(f.name)) {
+                if (f.length() > 20L * 1024L * 1024L) throw IOException("DOCX file is larger than 20 MB")
+                DocxEngine.readFile(f).getOrThrow()
+            } else {
+                if (f.length() > MAX_BYTES) throw IOException("File is larger than 4 MB")
+                f.readText(Charsets.UTF_8)
+            }
         }
     }
 
     private suspend fun saveLocalFile(path: String, text: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            File(path).writeText(text, Charsets.UTF_8)
+            if (DocxEngine.isDocxFile(path)) {
+                DocxEngine.writeFile(File(path), text).getOrThrow()
+            } else {
+                File(path).writeText(text, Charsets.UTF_8)
+            }
         }
     }
 
     private suspend fun loadUriText(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            contentResolver.openInputStream(uri)?.use { input ->
-                val buf = ByteArrayOutputStream()
-                val chunk = ByteArray(16 * 1024)
-                var total = 0
-                while (true) {
-                    val n = input.read(chunk)
-                    if (n < 0) break
-                    total += n
-                    if (total > MAX_BYTES) throw IOException("File is larger than 4 MB")
-                    buf.write(chunk, 0, n)
-                }
-                buf.toString(Charsets.UTF_8.name())
-            } ?: throw IOException("Couldn't read document")
+            val name = queryDisplayName(uri) ?: uri.lastPathSegment.orEmpty()
+            if (DocxEngine.isDocxFile(name)) {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    DocxEngine.readStream(input)
+                } ?: throw IOException("Couldn't read DOCX document")
+            } else {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val buf = ByteArrayOutputStream()
+                    val chunk = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(chunk)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_BYTES) throw IOException("File is larger than 4 MB")
+                        buf.write(chunk, 0, n)
+                    }
+                    buf.toString(Charsets.UTF_8.name())
+                } ?: throw IOException("Couldn't read document")
+            }
         }
     }
 
     private suspend fun saveUriText(uri: Uri, text: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                out.write(text.toByteArray(Charsets.UTF_8))
-                out.flush()
-            } ?: throw IOException("Document is read-only")
+            val name = queryDisplayName(uri) ?: uri.lastPathSegment.orEmpty()
+            if (DocxEngine.isDocxFile(name)) {
+                contentResolver.openOutputStream(uri, "w")?.use { out ->
+                    DocxEngine.writeStream(out, text)
+                    out.flush()
+                } ?: throw IOException("Document is read-only")
+            } else {
+                contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } ?: throw IOException("Document is read-only")
+            }
         }
     }
 }
@@ -738,9 +775,9 @@ private fun NotepadStandaloneHome(
                 when (filter) {
                     NotepadHomeFilter.All -> true
                     NotepadHomeFilter.Markdown -> NotepadEngine.isMarkdownFile(file.name)
-                    NotepadHomeFilter.Text -> file.extension.lowercase() in setOf("txt", "log", "csv", "ini", "cfg", "conf")
+                    NotepadHomeFilter.Text -> file.extension.lowercase() in setOf("txt", "docx", "log", "csv", "ini", "cfg", "conf")
                     NotepadHomeFilter.Code -> !NotepadEngine.isMarkdownFile(file.name) &&
-                        file.extension.lowercase() !in setOf("txt", "log", "csv", "ini", "cfg", "conf")
+                        file.extension.lowercase() !in setOf("txt", "docx", "log", "csv", "ini", "cfg", "conf")
                 }
             }
             .toList()

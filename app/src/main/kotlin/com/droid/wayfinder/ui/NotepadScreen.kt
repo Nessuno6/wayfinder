@@ -94,6 +94,7 @@ fun NotepadScreen(
     onSaveAsTab: (Long) -> Unit,
     onExportPdf: ((Long) -> Unit)? = null,
     onExportHtml: ((Long) -> Unit)? = null,
+    onExportDocx: ((Long) -> Unit)? = null,
     onUpdateTabText: (Long, String, pushUndo: Boolean) -> Unit,
     onUndo: (Long) -> Unit,
     onRedo: (Long) -> Unit,
@@ -507,6 +508,13 @@ fun NotepadScreen(
                         text = { Text("Export as HTML…") },
                         enabled = activeTab != null,
                         onClick = { close(); activeTab?.let { onExportHtml(it.id) } },
+                    )
+                }
+                if (onExportDocx != null) {
+                    DropdownMenuItem(
+                        text = { Text("Export as Word (.docx)…") },
+                        enabled = activeTab != null,
+                        onClick = { close(); activeTab?.let { onExportDocx(it.id) } },
                     )
                 }
                 HorizontalDivider()

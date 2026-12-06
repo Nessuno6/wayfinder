@@ -129,4 +129,22 @@ class PhotoAndVideoPluginsTest {
         assertEquals("1×", VideoPlayerEngine.formatSpeed(1.0f))
         assertEquals("1.5×", VideoPlayerEngine.formatSpeed(1.5f))
     }
+
+    @Test
+    fun docxEngine_roundTripPreservesHeadingsBoldAndXmlChars() {
+        assertTrue(DocxEngine.isDocxFile("Report.DOCX"))
+        assertTrue(NotepadEngine.isNotepadFile("notes.docx"))
+
+        val original = """
+            # Quarterly Summary
+            ## Highlights & <Metrics>
+            This has **bold text** and regular text.
+            Line 4 with "quotes" & 'apostrophes'.
+        """.trimIndent()
+
+        val baos = java.io.ByteArrayOutputStream()
+        DocxEngine.writeStream(baos, original)
+        val roundTripped = DocxEngine.readStream(java.io.ByteArrayInputStream(baos.toByteArray()))
+        assertEquals(original, roundTripped)
+    }
 }

@@ -183,6 +183,7 @@ fun PhotoEditorStudioPanel(
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
     onToggleEraser: (Boolean) -> Unit = {},
+    onToggleRelight: (Boolean) -> Unit = {},
     onApplyEraser: () -> Unit = {},
     onClearEraser: () -> Unit = {},
     onAdjustmentsChange: (PhotoAdjustments) -> Unit,
@@ -208,6 +209,7 @@ fun PhotoEditorStudioPanel(
 
     androidx.compose.runtime.LaunchedEffect(activeCategory, studioMode) {
         onToggleEraser(studioMode == StudioMode.Ai && activeCategory == EditorCategory.Eraser)
+        onToggleRelight(studioMode == StudioMode.Ai && activeCategory == EditorCategory.Relight)
     }
 
     val panelShape = if (sidePanelMode) {
@@ -538,12 +540,16 @@ fun PhotoEditorStudioPanel(
                     }
 
                     EditorCategory.Relight -> {
+                        fun withAutoRelight(block: PhotoAdjustments.() -> PhotoAdjustments) {
+                            val base = if (adjustments.relightStrength <= 0f) adjustments.copy(relightStrength = 60f) else adjustments
+                            onAdjustmentsChange(base.block())
+                        }
                         if (sidePanelMode) {
                             HapticStudioSlider("Relight Strength", adjustments.relightStrength, 0f..100f, 1f, "${adjustments.relightStrength.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightStrength = it)) }, { onAdjustmentsChange(adjustments.copy(relightStrength = 0f)) })
-                            HapticStudioSlider("Light Position X", adjustments.relightX, -100f..100f, 1f, "${adjustments.relightX.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightX = it)) }, { onAdjustmentsChange(adjustments.copy(relightX = 0f)) })
-                            HapticStudioSlider("Light Position Y", adjustments.relightY, -100f..100f, 1f, "${adjustments.relightY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightY = it)) }, { onAdjustmentsChange(adjustments.copy(relightY = -35f)) })
-                            HapticStudioSlider("Light Spread", adjustments.relightRadius, 20f..100f, 1f, "${adjustments.relightRadius.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightRadius = it)) }, { onAdjustmentsChange(adjustments.copy(relightRadius = 55f)) })
-                            HapticStudioSlider("Light Warmth", adjustments.relightWarmth, -100f..100f, 1f, "${adjustments.relightWarmth.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightWarmth = it)) }, { onAdjustmentsChange(adjustments.copy(relightWarmth = 0f)) })
+                            HapticStudioSlider("Light Position X", adjustments.relightX, -100f..100f, 1f, "${adjustments.relightX.roundToInt()}", { v -> withAutoRelight { copy(relightX = v) } }, { onAdjustmentsChange(adjustments.copy(relightX = 0f)) })
+                            HapticStudioSlider("Light Position Y", adjustments.relightY, -100f..100f, 1f, "${adjustments.relightY.roundToInt()}", { v -> withAutoRelight { copy(relightY = v) } }, { onAdjustmentsChange(adjustments.copy(relightY = -35f)) })
+                            HapticStudioSlider("Light Spread", adjustments.relightRadius, 20f..100f, 1f, "${adjustments.relightRadius.roundToInt()}%", { v -> withAutoRelight { copy(relightRadius = v) } }, { onAdjustmentsChange(adjustments.copy(relightRadius = 55f)) })
+                            HapticStudioSlider("Light Warmth", adjustments.relightWarmth, -100f..100f, 1f, "${adjustments.relightWarmth.roundToInt()}", { v -> withAutoRelight { copy(relightWarmth = v) } }, { onAdjustmentsChange(adjustments.copy(relightWarmth = 0f)) })
                         } else {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 RelightTool.entries.forEach { tool ->
@@ -555,10 +561,10 @@ fun PhotoEditorStudioPanel(
                             }
                             when (activeRelightTool) {
                                 RelightTool.Strength -> HapticStudioSlider("Relight Strength", adjustments.relightStrength, 0f..100f, 1f, "${adjustments.relightStrength.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightStrength = it)) }, { onAdjustmentsChange(adjustments.copy(relightStrength = 0f)) })
-                                RelightTool.PosX -> HapticStudioSlider("Light Position X", adjustments.relightX, -100f..100f, 1f, "${adjustments.relightX.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightX = it)) }, { onAdjustmentsChange(adjustments.copy(relightX = 0f)) })
-                                RelightTool.PosY -> HapticStudioSlider("Light Position Y", adjustments.relightY, -100f..100f, 1f, "${adjustments.relightY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightY = it)) }, { onAdjustmentsChange(adjustments.copy(relightY = -35f)) })
-                                RelightTool.Radius -> HapticStudioSlider("Light Spread", adjustments.relightRadius, 20f..100f, 1f, "${adjustments.relightRadius.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(relightRadius = it)) }, { onAdjustmentsChange(adjustments.copy(relightRadius = 55f)) })
-                                RelightTool.Warmth -> HapticStudioSlider("Light Warmth", adjustments.relightWarmth, -100f..100f, 1f, "${adjustments.relightWarmth.roundToInt()}", { onAdjustmentsChange(adjustments.copy(relightWarmth = it)) }, { onAdjustmentsChange(adjustments.copy(relightWarmth = 0f)) })
+                                RelightTool.PosX -> HapticStudioSlider("Light Position X", adjustments.relightX, -100f..100f, 1f, "${adjustments.relightX.roundToInt()}", { v -> withAutoRelight { copy(relightX = v) } }, { onAdjustmentsChange(adjustments.copy(relightX = 0f)) })
+                                RelightTool.PosY -> HapticStudioSlider("Light Position Y", adjustments.relightY, -100f..100f, 1f, "${adjustments.relightY.roundToInt()}", { v -> withAutoRelight { copy(relightY = v) } }, { onAdjustmentsChange(adjustments.copy(relightY = -35f)) })
+                                RelightTool.Radius -> HapticStudioSlider("Light Spread", adjustments.relightRadius, 20f..100f, 1f, "${adjustments.relightRadius.roundToInt()}%", { v -> withAutoRelight { copy(relightRadius = v) } }, { onAdjustmentsChange(adjustments.copy(relightRadius = 55f)) })
+                                RelightTool.Warmth -> HapticStudioSlider("Light Warmth", adjustments.relightWarmth, -100f..100f, 1f, "${adjustments.relightWarmth.roundToInt()}", { v -> withAutoRelight { copy(relightWarmth = v) } }, { onAdjustmentsChange(adjustments.copy(relightWarmth = 0f)) })
                             }
                         }
                     }
@@ -636,9 +642,13 @@ fun PhotoEditorStudioPanel(
                     }
 
                     EditorCategory.Optics -> {
+                        fun onFocusYChange(v: Float) {
+                            val base = if (adjustments.lensBlur <= 0f) adjustments.copy(lensBlur = 50f) else adjustments
+                            onAdjustmentsChange(base.copy(focusY = v))
+                        }
                         if (sidePanelMode) {
                             HapticStudioSlider("Lens Blur (Depth)", adjustments.lensBlur, 0f..100f, 1f, "${adjustments.lensBlur.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(lensBlur = it)) }, { onAdjustmentsChange(adjustments.copy(lensBlur = 0f)) })
-                            HapticStudioSlider("Focus Plane Y", adjustments.focusY, -100f..100f, 1f, "${adjustments.focusY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(focusY = it)) }, { onAdjustmentsChange(adjustments.copy(focusY = 0f)) })
+                            HapticStudioSlider("Focus Plane Y", adjustments.focusY, -100f..100f, 1f, "${adjustments.focusY.roundToInt()}", ::onFocusYChange, { onAdjustmentsChange(adjustments.copy(focusY = 0f)) })
                             HapticStudioSlider("Sharpen", adjustments.sharpen, 0f..100f, 1f, "${adjustments.sharpen.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(sharpen = it)) }, { onAdjustmentsChange(adjustments.copy(sharpen = 0f)) })
                             HapticStudioSlider("Denoise", adjustments.denoise, 0f..100f, 1f, "${adjustments.denoise.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(denoise = it)) }, { onAdjustmentsChange(adjustments.copy(denoise = 0f)) })
                         } else {
@@ -657,7 +667,7 @@ fun PhotoEditorStudioPanel(
                             }
                             when (activeOpticsTool) {
                                 OpticsTool.LensBlur -> HapticStudioSlider("Lens Blur (Depth)", adjustments.lensBlur, 0f..100f, 1f, "${adjustments.lensBlur.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(lensBlur = it)) }, { onAdjustmentsChange(adjustments.copy(lensBlur = 0f)) })
-                                OpticsTool.FocusY -> HapticStudioSlider("Focus Plane Y", adjustments.focusY, -100f..100f, 1f, "${adjustments.focusY.roundToInt()}", { onAdjustmentsChange(adjustments.copy(focusY = it)) }, { onAdjustmentsChange(adjustments.copy(focusY = 0f)) })
+                                OpticsTool.FocusY -> HapticStudioSlider("Focus Plane Y", adjustments.focusY, -100f..100f, 1f, "${adjustments.focusY.roundToInt()}", ::onFocusYChange, { onAdjustmentsChange(adjustments.copy(focusY = 0f)) })
                                 OpticsTool.Sharpen -> HapticStudioSlider("Sharpen", adjustments.sharpen, 0f..100f, 1f, "${adjustments.sharpen.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(sharpen = it)) }, { onAdjustmentsChange(adjustments.copy(sharpen = 0f)) })
                                 OpticsTool.Denoise -> HapticStudioSlider("Denoise", adjustments.denoise, 0f..100f, 1f, "${adjustments.denoise.roundToInt()}%", { onAdjustmentsChange(adjustments.copy(denoise = it)) }, { onAdjustmentsChange(adjustments.copy(denoise = 0f)) })
                             }

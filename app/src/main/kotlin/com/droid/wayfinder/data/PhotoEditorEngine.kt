@@ -197,6 +197,7 @@ object PhotoEditorEngine {
         uniform float hasAiFace;
         uniform float hasAiSky;
         uniform float2 resolution;
+        uniform float4 imgRect;
         uniform float exposureMul;
         uniform float contrast;
         uniform float highlights;
@@ -271,7 +272,8 @@ object PhotoEditorEngine {
 
         half4 main(float2 fragCoord) {
             float2 res = max(resolution, float2(1.0));
-            float2 uv = fragCoord / res;
+            float2 uv = clamp((fragCoord - imgRect.xy) / max(imgRect.zw, float2(1.0)), 0.0, 1.0);
+            float imgAspect = imgRect.z / max(imgRect.w, 1.0);
             half4 src = image.eval(fragCoord);
             float3 c = float3(src.rgb);
 
@@ -355,19 +357,22 @@ object PhotoEditorEngine {
                 }
             }
 
-            // 3. Subject-Aware Relight (Directional 3D key light)
+            // 3. Subject-Aware Relight (Directional 3D key light with aspect-correct spotlight & additive glow)
             if (relightStr > 0.01) {
                 float2 d = uv - relightPos;
+                d.x *= imgAspect;
                 float dist2 = dot(d, d);
-                float falloff = exp(-dist2 / max(0.05, relightRad * relightRad));
+                float rad = max(0.10, relightRad * 0.62);
+                float falloff = exp(-dist2 / (rad * rad));
                 float3 lightTint = float3(
-                    1.0 + relightWarm * 0.30,
-                    1.0 + relightWarm * 0.07,
-                    1.0 - relightWarm * 0.28
+                    1.0 + relightWarm * 0.35,
+                    1.0 + relightWarm * 0.08,
+                    1.0 - relightWarm * 0.32
                 );
-                float subjBoost = hasAiSubject > 0.5 ? mix(0.65, 1.22, subjMask) : 1.0;
-                float darkSide = mix(1.0 - relightStr * 0.34, 1.0 + relightStr * 0.95 * subjBoost, falloff);
-                c *= darkSide * mix(float3(1.0), lightTint, falloff * relightStr);
+                float subjBoost = hasAiSubject > 0.5 ? mix(0.75, 1.25, subjMask) : 1.0;
+                float darkSide = mix(1.0 - relightStr * 0.48, 1.0 + relightStr * 0.85 * subjBoost, falloff);
+                c = c * darkSide * mix(float3(1.0), lightTint, falloff * relightStr);
+                c += lightTint * (falloff * relightStr * 0.22 * subjBoost);
             }
 
             // 4. Neural Filters: B&W Colorize, Face Makeup/Blush, & Style Transfer
@@ -426,11 +431,14 @@ object PhotoEditorEngine {
             float totalSat = clamp(1.0 + saturation + vibAmount, 0.0, 2.5);
             c = mix(float3(l2), c, totalSat);
 
-            // 5b. Tone Curve (Shadows / Midtones / Highlights smooth basis)
+            // 5b. Tone Curve (Shadows / Midtones / Highlights smooth basis — NaN-safe squared distance)
             float lc = clamp(lumaOf(c), 0.0, 1.0);
-            float wSh = exp(-pow((lc - 0.22) * 3.5, 2.0));
-            float wMid = exp(-pow((lc - 0.50) * 3.0, 2.0));
-            float wHi = exp(-pow((lc - 0.78) * 3.5, 2.0));
+            float dSh = (lc - 0.22) * 3.5;
+            float dMid = (lc - 0.50) * 3.0;
+            float dHi = (lc - 0.78) * 3.5;
+            float wSh = exp(-(dSh * dSh));
+            float wMid = exp(-(dMid * dMid));
+            float wHi = exp(-(dHi * dHi));
             float curveDelta = (curvePts.x * wSh + curvePts.y * wMid + curvePts.z * wHi) * 0.35;
             c += float3(curveDelta);
 
@@ -448,16 +456,16 @@ object PhotoEditorEngine {
                     hue = ((c.r - c.g) / dH) + 4.0;
                 }
                 hue = fract(hue / 6.0) * 8.0;
-                int bin = int(floor(hue));
+                float bin = floor(hue);
                 float satShift = 0.0;
                 float lumShift = 0.0;
-                if (bin == 0) { satShift = hslSatLo.x; lumShift = hslLumLo.x; }
-                else if (bin == 1) { satShift = hslSatLo.y; lumShift = hslLumLo.y; }
-                else if (bin == 2) { satShift = hslSatLo.z; lumShift = hslLumLo.z; }
-                else if (bin == 3) { satShift = hslSatLo.w; lumShift = hslLumLo.w; }
-                else if (bin == 4) { satShift = hslSatHi.x; lumShift = hslLumHi.x; }
-                else if (bin == 5) { satShift = hslSatHi.y; lumShift = hslLumHi.y; }
-                else if (bin == 6) { satShift = hslSatHi.z; lumShift = hslLumHi.z; }
+                if (bin < 0.5) { satShift = hslSatLo.x; lumShift = hslLumLo.x; }
+                else if (bin < 1.5) { satShift = hslSatLo.y; lumShift = hslLumLo.y; }
+                else if (bin < 2.5) { satShift = hslSatLo.z; lumShift = hslLumLo.z; }
+                else if (bin < 3.5) { satShift = hslSatLo.w; lumShift = hslLumLo.w; }
+                else if (bin < 4.5) { satShift = hslSatHi.x; lumShift = hslLumHi.x; }
+                else if (bin < 5.5) { satShift = hslSatHi.y; lumShift = hslLumHi.y; }
+                else if (bin < 6.5) { satShift = hslSatHi.z; lumShift = hslLumHi.z; }
                 else { satShift = hslSatHi.w; lumShift = hslLumHi.w; }
                 float lH = lumaOf(c);
                 c = mix(float3(lH), c, clamp(1.0 + satShift, 0.0, 2.2));
@@ -529,6 +537,7 @@ object PhotoEditorEngine {
             shader.setFloatUniform("hasAiSky", if (sceneAnalysis?.hasSkyMask == true) 1f else 0f)
 
             shader.setFloatUniform("resolution", safeW, safeH)
+            shader.setFloatUniform("imgRect", dstLeft, dstTop, dstW, dstH)
             shader.setFloatUniform("exposureMul", 2f.pow(adj.exposureEv))
             shader.setFloatUniform("contrast", adj.contrast / 100f)
             shader.setFloatUniform("highlights", adj.highlights / 100f)
@@ -749,8 +758,10 @@ object PhotoEditorEngine {
         val relightStr = adj.relightStrength / 100f
         val relightX = 0.5f + adj.relightX / 200f
         val relightY = 0.5f + adj.relightY / 200f
-        val relightRad2 = max(0.05f, (adj.relightRadius / 100f).coerceIn(0.15f, 1.2f).let { it * it })
+        val relightRad = max(0.10f, (adj.relightRadius / 100f).coerceIn(0.15f, 1.2f) * 0.62f)
+        val relightRad2 = relightRad * relightRad
         val relightWarm = adj.relightWarmth / 100f
+        val imgAspect = w.toFloat() / max(1, h).toFloat()
 
         val skyPreset = adj.skyPreset
         val skyStr = adj.skyStrength / 100f
@@ -772,6 +783,13 @@ object PhotoEditorEngine {
         val gWb = 1f - tint * 0.14f
         val bWb = 1f - temp * 0.22f + tint * 0.10f
         val cf = 1f + contrast * 0.75f
+        val curveSh = adj.curveShadows / 50f
+        val curveMid = adj.curveMidtones / 50f
+        val curveHi = adj.curveHighlights / 50f
+        val hasCurve = curveSh != 0f || curveMid != 0f || curveHi != 0f
+        val hslSatArr = FloatArray(8) { (adj.hslSat.getOrElse(it) { 0f }) / 100f }
+        val hslLumArr = FloatArray(8) { (adj.hslLum.getOrElse(it) { 0f }) / 100f }
+        val hasHsl = hslSatArr.any { it != 0f } || hslLumArr.any { it != 0f }
         val invW = 1f / max(1, w).toFloat()
         val invH = 1f / max(1, h).toFloat()
 
@@ -911,16 +929,20 @@ object PhotoEditorEngine {
                     }
                 }
 
-                // 3. Relight
+                // 3. Relight (matches AGSL GPU spotlight + additive volumetric glow 1:1)
                 if (relightStr > 0f) {
-                    val dx = ux - relightX; val dy = uy - relightY
+                    val dx = (ux - relightX) * imgAspect; val dy = uy - relightY
                     val falloff = exp(-(dx * dx + dy * dy) / relightRad2)
-                    val subjBoost = if (hasAiSubj) (0.65f + 0.57f * subjMask) else 1f
-                    val darkSide = (1f - relightStr * 0.34f) + (relightStr * 0.95f * subjBoost + relightStr * 0.34f) * falloff
+                    val subjBoost = if (hasAiSubj) (0.75f + 0.50f * subjMask) else 1f
+                    val darkSide = (1f - relightStr * 0.48f) + (relightStr * 0.85f * subjBoost + relightStr * 0.48f) * falloff
                     val lk = falloff * relightStr
-                    r *= darkSide * (1f + relightWarm * 0.30f * lk)
-                    g *= darkSide * (1f + relightWarm * 0.07f * lk)
-                    b *= darkSide * (1f - relightWarm * 0.28f * lk)
+                    val ltR = 1f + relightWarm * 0.35f
+                    val ltG = 1f + relightWarm * 0.08f
+                    val ltB = 1f - relightWarm * 0.32f
+                    val addGlow = lk * 0.22f * subjBoost
+                    r = r * darkSide * (1f + (ltR - 1f) * lk) + ltR * addGlow
+                    g = g * darkSide * (1f + (ltG - 1f) * lk) + ltG * addGlow
+                    b = b * darkSide * (1f + (ltB - 1f) * lk) + ltB * addGlow
                 }
 
                 // 4. Neural Filters
@@ -978,6 +1000,40 @@ object PhotoEditorEngine {
                 val satNow = (max(r, max(g, b)) - min(r, min(g, b))).coerceIn(0f, 1f)
                 val totalSat = (1f + saturation + vibrance * (1f - satNow)).coerceIn(0f, 2.5f)
                 r = l2 + (r - l2) * totalSat; g = l2 + (g - l2) * totalSat; b = l2 + (b - l2) * totalSat
+
+                // 5b. Tone Curve (matches AGSL GPU smooth basis 1:1)
+                if (hasCurve) {
+                    val lc = (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 1f)
+                    val dSh = (lc - 0.22f) * 3.5f
+                    val dMid = (lc - 0.50f) * 3.0f
+                    val dHi = (lc - 0.78f) * 3.5f
+                    val delta = (curveSh * exp(-(dSh * dSh)) + curveMid * exp(-(dMid * dMid)) + curveHi * exp(-(dHi * dHi))) * 0.35f
+                    r += delta; g += delta; b += delta
+                }
+
+                // 5c. 8-Channel HSL Color Mixer (matches AGSL GPU 1:1)
+                if (hasHsl) {
+                    val mxH = max(r, max(g, b))
+                    val mnH = min(r, min(g, b))
+                    val dH = mxH - mnH
+                    if (dH > 0.02f) {
+                        var hue = when (mxH) {
+                            r -> ((g - b) / dH) % 6f
+                            g -> ((b - r) / dH) + 2f
+                            else -> ((r - g) / dH) + 4f
+                        }
+                        if (hue < 0f) hue += 6f
+                        val bin = ((hue / 6f) * 8f).toInt().coerceIn(0, 7)
+                        val satShift = hslSatArr[bin]
+                        val lumShift = hslLumArr[bin]
+                        val lH = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                        val sMulH = (1f + satShift).coerceIn(0f, 2.2f)
+                        val lMulH = (1f + lumShift * 0.45f).coerceIn(0.45f, 1.65f)
+                        r = (lH + (r - lH) * sMulH) * lMulH
+                        g = (lH + (g - lH) * sMulH) * lMulH
+                        b = (lH + (b - lH) * sMulH) * lMulH
+                    }
+                }
 
                 if (abs(vignette) > 0.001f) {
                     val vx = ux - 0.5f; val vy = uy - 0.5f

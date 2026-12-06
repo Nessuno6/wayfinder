@@ -336,6 +336,7 @@ private fun PhotoViewerContent(
     var undoStack by remember { mutableStateOf<List<PhotoAdjustments>>(emptyList()) }
     var redoStack by remember { mutableStateOf<List<PhotoAdjustments>>(emptyList()) }
     var eraserActive by remember { mutableStateOf(false) }
+    var relightActive by remember { mutableStateOf(false) }
     var eraserStrokes by remember { mutableStateOf<List<EraserStroke>>(emptyList()) }
     var activeStrokePoints by remember { mutableStateOf<List<EraserPoint>>(emptyList()) }
     var pendingUriExportFormat by remember { mutableStateOf<PhotoExportFormat?>(null) }
@@ -660,6 +661,49 @@ private fun PhotoViewerContent(
                                     renderEffect = gpuEffect,
                                 ),
                         )
+                        // Interactive Relight 3D Key-Light Orb (drag anywhere on the photo to reposition the light)
+                        if (showEditor && relightActive && imageBoxSize.width > 0 && imageBoxSize.height > 0) {
+                            val fitScale = kotlin.math.min(
+                                imageBoxSize.width.toFloat() / bmp.width.coerceAtLeast(1),
+                                imageBoxSize.height.toFloat() / bmp.height.coerceAtLeast(1),
+                            )
+                            val dstW = bmp.width * fitScale
+                            val dstH = bmp.height * fitScale
+                            val dstL = (imageBoxSize.width - dstW) * 0.5f
+                            val dstT = (imageBoxSize.height - dstH) * 0.5f
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(bmp, imageBoxSize) {
+                                        detectDragGestures(
+                                            onDragStart = { pos ->
+                                                val nx = (((pos.x - dstL) / dstW).coerceIn(0f, 1f) - 0.5f) * 200f
+                                                val ny = (((pos.y - dstT) / dstH).coerceIn(0f, 1f) - 0.5f) * 200f
+                                                val base = if (adjustments.relightStrength <= 0f) adjustments.copy(relightStrength = 60f) else adjustments
+                                                adjustments = base.copy(relightX = nx, relightY = ny)
+                                                compareOriginal = false
+                                            },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                val pos = change.position
+                                                val nx = (((pos.x - dstL) / dstW).coerceIn(0f, 1f) - 0.5f) * 200f
+                                                val ny = (((pos.y - dstT) / dstH).coerceIn(0f, 1f) - 0.5f) * 200f
+                                                val base = if (adjustments.relightStrength <= 0f) adjustments.copy(relightStrength = 60f) else adjustments
+                                                adjustments = base.copy(relightX = nx, relightY = ny)
+                                                compareOriginal = false
+                                            },
+                                        )
+                                    },
+                            ) {
+                                val lx = dstL + (0.5f + adjustments.relightX / 200f) * dstW
+                                val ly = dstT + (0.5f + adjustments.relightY / 200f) * dstH
+                                val orbColor = if (adjustments.relightWarmth >= 0f) Color(0xFFFFD480) else Color(0xFF9ED4FF)
+                                val alphaGlow = if (adjustments.relightStrength > 0f) 0.45f else 0.20f
+                                drawCircle(color = orbColor.copy(alpha = alphaGlow * 0.45f), radius = 34.dp.toPx(), center = Offset(lx, ly))
+                                drawCircle(color = orbColor.copy(alpha = alphaGlow), radius = 16.dp.toPx(), center = Offset(lx, ly))
+                                drawCircle(color = Color.White, radius = 5.dp.toPx(), center = Offset(lx, ly))
+                            }
+                        }
                         // Interactive Object Eraser brush overlay when AI Studio → Eraser is active
                         if (eraserActive && imageBoxSize.width > 0 && imageBoxSize.height > 0) {
                             val fitScale = kotlin.math.min(
@@ -761,6 +805,7 @@ private fun PhotoViewerContent(
                         onUndo = ::doUndo,
                         onRedo = ::doRedo,
                         onToggleEraser = { eraserActive = it },
+                        onToggleRelight = { relightActive = it },
                         onApplyEraser = ::applyEraserNow,
                         onClearEraser = { eraserStrokes = emptyList(); activeStrokePoints = emptyList() },
                         onAdjustmentsChange = ::applyAdjustments,
@@ -848,6 +893,7 @@ private fun PhotoViewerContent(
                             onUndo = ::doUndo,
                             onRedo = ::doRedo,
                             onToggleEraser = { eraserActive = it },
+                            onToggleRelight = { relightActive = it },
                             onApplyEraser = ::applyEraserNow,
                             onClearEraser = { eraserStrokes = emptyList(); activeStrokePoints = emptyList() },
                             onAdjustmentsChange = ::applyAdjustments,

@@ -216,7 +216,11 @@
 
         <activity
             android:name=".VideoPlayerActivity"
-            android:label="Wayfinder Video Player"
+            android:label="Video Player"
+            android:icon="@mipmap/ic_video_player_launcher"
+            android:roundIcon="@mipmap/ic_video_player_launcher_round"
+            android:taskAffinity="com.droid.wayfinder.video"
+            android:supportsPictureInPicture="true"
             android:exported="false"
             android:resizeableActivity="true"
             android:launchMode="standard"
@@ -227,10 +231,27 @@
                 android:value="true" />
         </activity>
 
+        <!-- Standalone Video Player app icon in the Android Launcher / App Drawer. -->
+        <activity-alias
+            android:name=".VideoPlayerLauncherAlias"
+            android:label="Video Player"
+            android:icon="@mipmap/ic_video_player_launcher"
+            android:roundIcon="@mipmap/ic_video_player_launcher_round"
+            android:targetActivity=".VideoPlayerActivity"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Optional Wayfinder Video Player plugin external handler (toggled via Settings → Plugins). -->
         <activity-alias
             android:name=".VideoPlayerIntentAlias"
-            android:label="Wayfinder Video Player"
+            android:label="Video Player"
+            android:icon="@mipmap/ic_video_player_launcher"
+            android:roundIcon="@mipmap/ic_video_player_launcher_round"
             android:targetActivity=".VideoPlayerActivity"
             android:exported="true"
             android:enabled="true">

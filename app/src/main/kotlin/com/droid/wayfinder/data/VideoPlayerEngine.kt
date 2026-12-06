@@ -3,8 +3,11 @@
 
 package com.droid.wayfinder.data
 
+import android.content.Context
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackGroup
+import java.io.File
 import java.util.Locale
 
 enum class VideoAspectMode(val label: String) {
@@ -22,7 +25,7 @@ data class VideoTrackOption(
 )
 
 /**
- * Format & utility helpers for the optional Wayfinder Video Player plugin (Media3 ExoPlayer).
+ * Format, external subtitle discovery, and per-file resume position helpers for Wayfinder Video Player.
  */
 object VideoPlayerEngine {
     val VIDEO_EXTENSIONS: Set<String> = setOf(
@@ -31,9 +34,46 @@ object VideoPlayerEngine {
 
     val PLAYBACK_SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
+    private const val RESUME_PREFS = "wayfinder_video_resume"
+
     fun isSupportedVideo(fileName: String): Boolean {
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return ext in VIDEO_EXTENSIONS
+    }
+
+    /** Auto-discovers a matching sidecar subtitle (.srt / .vtt / .ass) in the same folder as [videoFile]. */
+    fun findMatchingSubtitle(videoFile: File): File? {
+        val parent = videoFile.parentFile ?: return null
+        val base = videoFile.nameWithoutExtension
+        for (ext in listOf("srt", "vtt", "ass", "ssa")) {
+            val cand = File(parent, "$base.$ext")
+            if (cand.isFile && cand.length() > 0L) return cand
+        }
+        return null
+    }
+
+    fun subtitleMimeType(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+        "vtt" -> MimeTypes.TEXT_VTT
+        "ass", "ssa" -> MimeTypes.TEXT_SSA
+        else -> MimeTypes.APPLICATION_SUBRIP
+    }
+
+    fun saveResumePosition(context: Context, key: String, positionMs: Long, durationMs: Long) {
+        if (key.isBlank() || durationMs <= 15_000L) return
+        val prefs = context.applicationContext.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
+        val frac = positionMs.toFloat() / durationMs.toFloat()
+        if (positionMs < 3_000L || frac > 0.94f) {
+            prefs.edit().remove(key).apply()
+        } else {
+            prefs.edit().putLong(key, positionMs).apply()
+        }
+    }
+
+    fun loadResumePosition(context: Context, key: String): Long {
+        if (key.isBlank()) return 0L
+        return context.applicationContext.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
+            .getLong(key, 0L)
+            .coerceAtLeast(0L)
     }
 
     fun formatDuration(ms: Long): String {

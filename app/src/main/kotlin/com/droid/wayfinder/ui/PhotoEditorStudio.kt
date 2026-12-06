@@ -55,6 +55,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droid.wayfinder.data.CropAspect
+import com.droid.wayfinder.data.HSL_CHANNEL_LABELS
 import com.droid.wayfinder.data.NeuralPhotoEngine
 import com.droid.wayfinder.data.NeuralSceneAnalysis
 import com.droid.wayfinder.data.NeuralStylePreset
@@ -78,11 +80,13 @@ private enum class EditorCategory(val label: String, val mode: StudioMode) {
     Presets("Presets", StudioMode.Edit),
     Light("Light", StudioMode.Edit),
     Color("Color", StudioMode.Edit),
-    Transform("FX & Flip", StudioMode.Edit),
+    HslCurve("HSL/Curve", StudioMode.Edit),
+    Transform("Crop/FX", StudioMode.Edit),
     Relight("Relight", StudioMode.Ai),
     Sky("Sky", StudioMode.Ai),
     Neural("Neural", StudioMode.Ai),
     Optics("Optics", StudioMode.Ai),
+    Eraser("Eraser", StudioMode.Ai),
 }
 
 private enum class LightTool(val label: String) {
@@ -172,6 +176,15 @@ fun PhotoEditorStudioPanel(
     compareOriginal: Boolean,
     exporting: Boolean,
     canSave: Boolean,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    eraserActive: Boolean = false,
+    eraserStrokeCount: Int = 0,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
+    onToggleEraser: (Boolean) -> Unit = {},
+    onApplyEraser: () -> Unit = {},
+    onClearEraser: () -> Unit = {},
     onAdjustmentsChange: (PhotoAdjustments) -> Unit,
     onAutoEnhance: () -> Unit,
     onRotate90: () -> Unit,
@@ -187,10 +200,15 @@ fun PhotoEditorStudioPanel(
     }
     var activeLightTool by remember { mutableStateOf(LightTool.Exposure) }
     var activeColorTool by remember { mutableStateOf(ColorTool.Temperature) }
+    var activeHslChannel by remember { mutableIntStateOf(0) }
     var activeRelightTool by remember { mutableStateOf(RelightTool.Strength) }
     var activeNeuralTool by remember { mutableStateOf(NeuralTool.SkinSmooth) }
     var activeOpticsTool by remember { mutableStateOf(OpticsTool.LensBlur) }
     var saveMenuOpen by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(activeCategory, studioMode) {
+        onToggleEraser(studioMode == StudioMode.Ai && activeCategory == EditorCategory.Eraser)
+    }
 
     val panelShape = if (sidePanelMode) {
         RoundedCornerShape(26.dp)
@@ -333,6 +351,18 @@ fun PhotoEditorStudioPanel(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    StudioChip(
+                        label = "↶",
+                        active = false,
+                        enabled = canUndo,
+                        onClick = { performSliderTick(view, false); onUndo() },
+                    )
+                    StudioChip(
+                        label = "↷",
+                        active = false,
+                        enabled = canRedo,
+                        onClick = { performSliderTick(view, false); onRedo() },
+                    )
                     StudioChip(
                         label = if (compareOriginal) "Original" else "Compare",
                         active = compareOriginal,
@@ -619,7 +649,92 @@ fun PhotoEditorStudioPanel(
                         }
                     }
 
+                    EditorCategory.HslCurve -> {
+                        val hslColors = listOf(
+                            Color(0xFFFF4D4D), Color(0xFFFF9436), Color(0xFFFFDC40), Color(0xFF4CD964),
+                            Color(0xFF38D4E6), Color(0xFF4C8DFF), Color(0xFFA06BFF), Color(0xFFFF59B4),
+                        )
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            HSL_CHANNEL_LABELS.forEachIndexed { idx, lbl ->
+                                PresetPill(lbl, active = idx == activeHslChannel, accent = hslColors[idx]) {
+                                    performSliderTick(view, false); activeHslChannel = idx
+                                }
+                            }
+                        }
+                        val satVal = adjustments.hslSat.getOrElse(activeHslChannel) { 0f }
+                        val lumVal = adjustments.hslLum.getOrElse(activeHslChannel) { 0f }
+                        HapticStudioSlider(
+                            label = "${HSL_CHANNEL_LABELS[activeHslChannel]} Saturation",
+                            value = satVal,
+                            range = -100f..100f,
+                            stepSize = 1f,
+                            displayValue = "${satVal.roundToInt()}",
+                            onChange = { v ->
+                                val next = adjustments.hslSat.toMutableList().apply { this[activeHslChannel] = v }
+                                onAdjustmentsChange(adjustments.copy(hslSat = next))
+                            },
+                            onReset = {
+                                val next = adjustments.hslSat.toMutableList().apply { this[activeHslChannel] = 0f }
+                                onAdjustmentsChange(adjustments.copy(hslSat = next))
+                            },
+                        )
+                        HapticStudioSlider(
+                            label = "${HSL_CHANNEL_LABELS[activeHslChannel]} Luminance",
+                            value = lumVal,
+                            range = -100f..100f,
+                            stepSize = 1f,
+                            displayValue = "${lumVal.roundToInt()}",
+                            onChange = { v ->
+                                val next = adjustments.hslLum.toMutableList().apply { this[activeHslChannel] = v }
+                                onAdjustmentsChange(adjustments.copy(hslLum = next))
+                            },
+                            onReset = {
+                                val next = adjustments.hslLum.toMutableList().apply { this[activeHslChannel] = 0f }
+                                onAdjustmentsChange(adjustments.copy(hslLum = next))
+                            },
+                        )
+                        if (sidePanelMode) {
+                            Text("Tone Curve", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB8B8BE))
+                            HapticStudioSlider("Curve Shadows", adjustments.curveShadows, -50f..50f, 1f, "${adjustments.curveShadows.roundToInt()}", { onAdjustmentsChange(adjustments.copy(curveShadows = it)) }, { onAdjustmentsChange(adjustments.copy(curveShadows = 0f)) })
+                            HapticStudioSlider("Curve Midtones", adjustments.curveMidtones, -50f..50f, 1f, "${adjustments.curveMidtones.roundToInt()}", { onAdjustmentsChange(adjustments.copy(curveMidtones = it)) }, { onAdjustmentsChange(adjustments.copy(curveMidtones = 0f)) })
+                            HapticStudioSlider("Curve Highlights", adjustments.curveHighlights, -50f..50f, 1f, "${adjustments.curveHighlights.roundToInt()}", { onAdjustmentsChange(adjustments.copy(curveHighlights = it)) }, { onAdjustmentsChange(adjustments.copy(curveHighlights = 0f)) })
+                        }
+                    }
+
+                    EditorCategory.Eraser -> {
+                        Text(
+                            text = if (eraserStrokeCount == 0) "Paint over any unwanted object on the photo, then tap Erase." else "$eraserStrokeCount stroke(s) ready to erase.",
+                            fontSize = 12.sp,
+                            color = Color(0xFFD0D0D8),
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudioChip(
+                                label = "Erase Object",
+                                active = true,
+                                enabled = eraserStrokeCount > 0,
+                                onClick = { performSliderTick(view, true); onApplyEraser() },
+                                modifier = Modifier.weight(1f),
+                            )
+                            StudioChip(
+                                label = "Clear Brush",
+                                active = false,
+                                enabled = eraserStrokeCount > 0,
+                                onClick = { performSliderTick(view, false); onClearEraser() },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
                     EditorCategory.Transform -> {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CropAspect.entries.forEach { aspect ->
+                                PresetPill(aspect.label, active = adjustments.cropAspect == aspect) {
+                                    performSliderTick(view, true)
+                                    onAdjustmentsChange(adjustments.copy(cropAspect = aspect))
+                                }
+                            }
+                        }
+                        HapticStudioSlider("Straighten", adjustments.straightenDeg, -45f..45f, 0.5f, "${"%.1f".format(adjustments.straightenDeg)}°", { onAdjustmentsChange(adjustments.copy(straightenDeg = it)) }, { onAdjustmentsChange(adjustments.copy(straightenDeg = 0f)) })
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StudioChip("Rotate 90°", false, onClick = { performSliderTick(view, true); onRotate90() }, modifier = Modifier.weight(1f))
                             StudioChip("Flip H", adjustments.flipH, onClick = { performSliderTick(view, true); onAdjustmentsChange(adjustments.copy(flipH = !adjustments.flipH)) }, modifier = Modifier.weight(1f))
@@ -633,7 +748,7 @@ fun PhotoEditorStudioPanel(
             // Bottom scrollable Category Strip on Phone
             if (!sidePanelMode) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     visibleCategories.forEach { tab ->
@@ -641,7 +756,6 @@ fun PhotoEditorStudioPanel(
                             label = tab.label,
                             selected = tab == activeCategory,
                             accent = if (studioMode == StudioMode.Ai) Color(0xFF8C7BFF) else Color(0xFF3E91FF),
-                            modifier = Modifier.weight(1f),
                         ) {
                             performSliderTick(view, false)
                             activeCategory = tab

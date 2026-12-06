@@ -88,6 +88,8 @@ fun NotepadScreen(
     onOpenFile: () -> Unit,
     onSaveTab: (Long) -> Unit,
     onSaveAsTab: (Long) -> Unit,
+    onExportPdf: ((Long) -> Unit)? = null,
+    onExportHtml: ((Long) -> Unit)? = null,
     onUpdateTabText: (Long, String, pushUndo: Boolean) -> Unit,
     onUndo: (Long) -> Unit,
     onRedo: (Long) -> Unit,
@@ -369,6 +371,20 @@ fun NotepadScreen(
                     enabled = activeTab != null,
                     onClick = { close(); activeTab?.let { onSaveAsTab(it.id) } },
                 )
+                if (onExportPdf != null) {
+                    DropdownMenuItem(
+                        text = { Text("Export as PDF…") },
+                        enabled = activeTab != null,
+                        onClick = { close(); activeTab?.let { onExportPdf(it.id) } },
+                    )
+                }
+                if (onExportHtml != null) {
+                    DropdownMenuItem(
+                        text = { Text("Export as HTML…") },
+                        enabled = activeTab != null,
+                        onClick = { close(); activeTab?.let { onExportHtml(it.id) } },
+                    )
+                }
                 HorizontalDivider()
                 DropdownMenuItem(
                     text = { Text("Close tab (Ctrl+W)") },
@@ -657,6 +673,10 @@ fun NotepadScreen(
                                             .padding(start = 12.dp, end = 10.dp),
                                     )
                                 }
+                                val isDarkEditor = oneUi.background.red < 0.5f
+                                val syntaxVisual = remember(activeTab.title, isDarkEditor) {
+                                    NotepadSyntaxTransformation(activeTab.title, isDark = isDarkEditor)
+                                }
                                 BasicTextField(
                                     value = tfv,
                                     onValueChange = { next ->
@@ -667,6 +687,7 @@ fun NotepadScreen(
                                         }
                                     },
                                     readOnly = activeTab.readOnly,
+                                    visualTransformation = syntaxVisual,
                                     textStyle = TextStyle(
                                         fontFamily = editorFont,
                                         fontSize = fontSizeSp,

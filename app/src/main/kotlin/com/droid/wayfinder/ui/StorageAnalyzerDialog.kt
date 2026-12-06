@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,7 +44,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.res.painterResource
 import com.droid.wayfinder.R
+import com.droid.wayfinder.data.DuplicateFinder
+import com.droid.wayfinder.data.DuplicateScanResult
 import com.droid.wayfinder.data.StorageAnalyzer
 import com.droid.wayfinder.data.StorageCategory
 import com.droid.wayfinder.data.StorageReport
@@ -86,13 +91,25 @@ fun StorageAnalyzerDialog(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
     var report by remember(rootPath) { mutableStateOf(StorageReport(rootPath = rootPath, scanning = true)) }
-    var tab by remember { mutableIntStateOf(0) } // 0 = Folders, 1 = Largest Files
+    var dupResult by remember(rootPath) { mutableStateOf<DuplicateScanResult?>(null) }
+    var dupStatusMsg by remember { mutableStateOf<String?>(null) }
+    var tab by remember { mutableIntStateOf(0) } // 0 = Folders, 1 = Largest Files, 2 = Duplicates
 
     LaunchedEffect(rootPath) {
         withContext(Dispatchers.IO) {
             StorageAnalyzer.analyzeLocal(rootPath) { progress ->
                 report = progress
+            }
+        }
+    }
+
+    LaunchedEffect(tab, rootPath) {
+        if (tab == 2 && dupResult == null) {
+            dupResult = DuplicateScanResult(scanning = true)
+            withContext(Dispatchers.IO) {
+                dupResult = DuplicateFinder.findDuplicates(rootPath) { prog -> dupResult = prog }
             }
         }
     }
@@ -165,6 +182,7 @@ fun StorageAnalyzerDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = tab == 0, onClick = { tab = 0 }, shape = OneUiShapes.Capsule, label = { Text("Top Folders") })
                     FilterChip(selected = tab == 1, onClick = { tab = 1 }, shape = OneUiShapes.Capsule, label = { Text("Largest Files") })
+                    FilterChip(selected = tab == 2, onClick = { tab = 2 }, shape = OneUiShapes.Capsule, label = { Text("Duplicates") })
                 }
 
                 HorizontalDivider(color = OneUi.colors.divider)
@@ -206,7 +224,7 @@ fun StorageAnalyzerDialog(
                                 )
                             }
                         }
-                    } else {
+                    } else if (tab == 1) {
                         items(report.largestFiles, key = { it.path }) { file ->
                             Row(
                                 Modifier
@@ -233,6 +251,100 @@ fun StorageAnalyzerDialog(
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Text(formatSize(file.size), style = MaterialTheme.typography.labelMedium, color = cs.primary)
+                            }
+                        }
+                    } else {
+                        val dr = dupResult
+                        if (dr == null || dr.scanning) {
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        "Scanning duplicates (${dr?.scannedFiles ?: 0} files)…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else if (dr.groups.isEmpty()) {
+                            item {
+                                Text(
+                                    dupStatusMsg ?: "No duplicate files found in this folder.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 20.dp, horizontal = 8.dp),
+                                )
+                            }
+                        } else {
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "${dr.duplicateFileCount} duplicates · ${formatSize(dr.totalReclaimableBytes)} reclaimable",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = cs.primary,
+                                    )
+                                    FilledTonalButton(
+                                        shape = OneUiShapes.Capsule,
+                                        onClick = {
+                                            scope.launch {
+                                                val (deleted, freed) = withContext(Dispatchers.IO) {
+                                                    DuplicateFinder.cleanDuplicates(dr.groups)
+                                                }
+                                                dupStatusMsg = "Removed $deleted duplicate(s), freed ${formatSize(freed)}."
+                                                dupResult = DuplicateScanResult(scanning = false, scannedFiles = dr.scannedFiles)
+                                            }
+                                        },
+                                    ) {
+                                        Text("Clean all")
+                                    }
+                                }
+                            }
+                            items(dr.groups, key = { it.sha256 }) { grp ->
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(cs.surfaceContainerLow)
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            "${grp.files.first().name} (${grp.files.size} copies)",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            formatSize(grp.reclaimableBytes),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = cs.primary,
+                                        )
+                                    }
+                                    grp.files.forEachIndexed { idx, f ->
+                                        Text(
+                                            text = (if (idx == 0) "Keep: " else "Dup:  ") + f.absolutePath.removePrefix(rootPath).trimStart('/'),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (idx == 0) OneUi.colors.positive else cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable {
+                                                onDismiss()
+                                                onRevealFile(f.absolutePath)
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

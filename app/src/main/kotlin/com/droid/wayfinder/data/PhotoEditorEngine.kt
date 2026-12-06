@@ -39,6 +39,17 @@ enum class NeuralStylePreset(val id: Int, val label: String) {
     NoirComic(5, "Noir"),
 }
 
+enum class CropAspect(val label: String, val ratio: Float?) {
+    Original("Original", null),
+    Square1x1("1:1", 1f),
+    Photo4x3("4:3", 4f / 3f),
+    Classic3x2("3:2", 3f / 2f),
+    Wide16x9("16:9", 16f / 9f),
+    Portrait4x5("4:5", 4f / 5f),
+}
+
+val HSL_CHANNEL_LABELS = listOf("Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta")
+
 /**
  * Non-destructive RAW, HDR & Computational Studio adjustment parameters.
  */
@@ -50,11 +61,17 @@ data class PhotoAdjustments(
     val shadows: Float = 0f,
     val whites: Float = 0f,
     val blacks: Float = 0f,
-    // Color
+    // Tone Curve (-50..+50)
+    val curveShadows: Float = 0f,
+    val curveMidtones: Float = 0f,
+    val curveHighlights: Float = 0f,
+    // Color & 8-channel HSL Mixer (-100..+100)
     val temperature: Float = 0f,
     val tint: Float = 0f,
     val vibrance: Float = 0f,
     val saturation: Float = 0f,
+    val hslSat: List<Float> = List(8) { 0f },
+    val hslLum: List<Float> = List(8) { 0f },
     // Relight (virtual directional 3D scene light)
     val relightStrength: Float = 0f,      // 0..100
     val relightX: Float = 0f,             // -100..100
@@ -77,18 +94,22 @@ data class PhotoAdjustments(
     val focusY: Float = 0f,               // -100..100 (0 = center)
     val sharpen: Float = 0f,              // 0..100
     val denoise: Float = 0f,              // 0..100
-    // FX & Transform
+    // FX, Crop & Transform
     val vignette: Float = 0f,
     val flipH: Boolean = false,
     val flipV: Boolean = false,
+    val straightenDeg: Float = 0f,        // -45..+45
+    val cropAspect: CropAspect = CropAspect.Original,
 ) {
     val isIdentity: Boolean
-        get() = !hasColorEdits && !flipH && !flipV
+        get() = !hasColorEdits && !flipH && !flipV && straightenDeg == 0f && cropAspect == CropAspect.Original
 
     val hasColorEdits: Boolean
         get() = exposureEv != 0f || contrast != 0f || highlights != 0f || shadows != 0f ||
             whites != 0f || blacks != 0f || temperature != 0f || tint != 0f ||
             vibrance != 0f || saturation != 0f || vignette != 0f ||
+            curveShadows != 0f || curveMidtones != 0f || curveHighlights != 0f ||
+            hslSat.any { it != 0f } || hslLum.any { it != 0f } ||
             relightStrength > 0f ||
             (skyPreset != SkyPreset.None && skyStrength > 0f) ||
             skinSmooth > 0f || portraitGlow > 0f || colorizeBw > 0f || makeupBlush > 0f ||
@@ -209,6 +230,11 @@ object PhotoEditorEngine {
         uniform float focusY;
         uniform float sharpen;
         uniform float denoise;
+        uniform float3 curvePts;
+        uniform float4 hslSatLo;
+        uniform float4 hslSatHi;
+        uniform float4 hslLumLo;
+        uniform float4 hslLumHi;
 
         float lumaOf(float3 col) {
             return dot(col, float3(0.2126, 0.7152, 0.0722));
@@ -400,6 +426,44 @@ object PhotoEditorEngine {
             float totalSat = clamp(1.0 + saturation + vibAmount, 0.0, 2.5);
             c = mix(float3(l2), c, totalSat);
 
+            // 5b. Tone Curve (Shadows / Midtones / Highlights smooth basis)
+            float lc = clamp(lumaOf(c), 0.0, 1.0);
+            float wSh = exp(-pow((lc - 0.22) * 3.5, 2.0));
+            float wMid = exp(-pow((lc - 0.50) * 3.0, 2.0));
+            float wHi = exp(-pow((lc - 0.78) * 3.5, 2.0));
+            float curveDelta = (curvePts.x * wSh + curvePts.y * wMid + curvePts.z * wHi) * 0.35;
+            c += float3(curveDelta);
+
+            // 5c. 8-Channel HSL Color Mixer (Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta)
+            float mxH = max(c.r, max(c.g, c.b));
+            float mnH = min(c.r, min(c.g, c.b));
+            float dH = mxH - mnH;
+            if (dH > 0.02) {
+                float hue = 0.0;
+                if (mxH == c.r) {
+                    hue = mod((c.g - c.b) / dH, 6.0);
+                } else if (mxH == c.g) {
+                    hue = ((c.b - c.r) / dH) + 2.0;
+                } else {
+                    hue = ((c.r - c.g) / dH) + 4.0;
+                }
+                hue = fract(hue / 6.0) * 8.0;
+                int bin = int(floor(hue));
+                float satShift = 0.0;
+                float lumShift = 0.0;
+                if (bin == 0) { satShift = hslSatLo.x; lumShift = hslLumLo.x; }
+                else if (bin == 1) { satShift = hslSatLo.y; lumShift = hslLumLo.y; }
+                else if (bin == 2) { satShift = hslSatLo.z; lumShift = hslLumLo.z; }
+                else if (bin == 3) { satShift = hslSatLo.w; lumShift = hslLumLo.w; }
+                else if (bin == 4) { satShift = hslSatHi.x; lumShift = hslLumHi.x; }
+                else if (bin == 5) { satShift = hslSatHi.y; lumShift = hslLumHi.y; }
+                else if (bin == 6) { satShift = hslSatHi.z; lumShift = hslLumHi.z; }
+                else { satShift = hslSatHi.w; lumShift = hslLumHi.w; }
+                float lH = lumaOf(c);
+                c = mix(float3(lH), c, clamp(1.0 + satShift, 0.0, 2.2));
+                c *= clamp(1.0 + lumShift * 0.45, 0.45, 1.65);
+            }
+
             // 6. Radial Vignette
             if (abs(vignette) > 0.001) {
                 float2 vUv = uv - 0.5;
@@ -498,6 +562,11 @@ object PhotoEditorEngine {
             shader.setFloatUniform("focusY", 0.5f + adj.focusY / 200f)
             shader.setFloatUniform("sharpen", adj.sharpen / 100f)
             shader.setFloatUniform("denoise", adj.denoise / 100f)
+            shader.setFloatUniform("curvePts", adj.curveShadows / 50f, adj.curveMidtones / 50f, adj.curveHighlights / 50f)
+            shader.setFloatUniform("hslSatLo", adj.hslSat[0] / 100f, adj.hslSat[1] / 100f, adj.hslSat[2] / 100f, adj.hslSat[3] / 100f)
+            shader.setFloatUniform("hslSatHi", adj.hslSat[4] / 100f, adj.hslSat[5] / 100f, adj.hslSat[6] / 100f, adj.hslSat[7] / 100f)
+            shader.setFloatUniform("hslLumLo", adj.hslLum[0] / 100f, adj.hslLum[1] / 100f, adj.hslLum[2] / 100f, adj.hslLum[3] / 100f)
+            shader.setFloatUniform("hslLumHi", adj.hslLum[4] / 100f, adj.hslLum[5] / 100f, adj.hslLum[6] / 100f, adj.hslLum[7] / 100f)
 
             RenderEffect.createRuntimeShaderEffect(shader, "image")
         }.onFailure { e ->
@@ -608,22 +677,45 @@ object PhotoEditorEngine {
         source: Bitmap,
         adj: PhotoAdjustments,
         rotationDeg: Float = 0f,
+        sceneAnalysis: NeuralSceneAnalysis? = null,
     ): Bitmap {
-        val transformMatrix = if (rotationDeg % 360f != 0f || adj.flipH || adj.flipV) {
+        val totalRot = rotationDeg + adj.straightenDeg
+        val transformMatrix = if (totalRot % 360f != 0f || adj.flipH || adj.flipV) {
             Matrix().apply {
                 if (adj.flipH || adj.flipV) {
                     postScale(if (adj.flipH) -1f else 1f, if (adj.flipV) -1f else 1f)
                 }
-                if (rotationDeg % 360f != 0f) {
-                    postRotate(rotationDeg)
+                if (totalRot % 360f != 0f) {
+                    postRotate(totalRot)
                 }
             }
         } else null
 
-        val working = if (transformMatrix != null) {
+        val rotated = if (transformMatrix != null) {
             Bitmap.createBitmap(source, 0, 0, source.width, source.height, transformMatrix, true)
         } else {
             source
+        }
+
+        // Apply aspect-ratio center crop if requested
+        val working = if (adj.cropAspect.ratio != null) {
+            val targetRatio = adj.cropAspect.ratio
+            val curRatio = rotated.width.toFloat() / rotated.height.coerceAtLeast(1).toFloat()
+            val cw: Int; val ch: Int
+            if (curRatio > targetRatio) {
+                ch = rotated.height
+                cw = (ch * targetRatio).toInt().coerceIn(1, rotated.width)
+            } else {
+                cw = rotated.width
+                ch = (cw / targetRatio).toInt().coerceIn(1, rotated.height)
+            }
+            val cx = ((rotated.width - cw) / 2).coerceAtLeast(0)
+            val cy = ((rotated.height - ch) / 2).coerceAtLeast(0)
+            val cropped = Bitmap.createBitmap(rotated, cx, cy, cw, ch)
+            if (rotated !== source) rotated.recycle()
+            cropped
+        } else {
+            rotated
         }
 
         if (!adj.hasColorEdits) {
@@ -727,11 +819,30 @@ object PhotoEditorEngine {
 
         val avgSky = if (skyPreset != SkyPreset.None) evalSkyCpu(0.5f, 0.45f, skyPreset) else floatArrayOf(1f, 1f, 1f)
 
+        // Neural export parity: sample SegFormer Sky + ML Kit Subject/Face masks at full export resolution
+        val aiMaskBmp = sceneAnalysis?.maskBitmap
+        val aiMaskW = aiMaskBmp?.width ?: 0
+        val aiMaskH = aiMaskBmp?.height ?: 0
+        val aiMaskPx = if (aiMaskBmp != null && aiMaskW > 0 && aiMaskH > 0) {
+            IntArray(aiMaskW * aiMaskH).also { aiMaskBmp.getPixels(it, 0, aiMaskW, 0, 0, aiMaskW, aiMaskH) }
+        } else null
+        val skyMaskBmp = sceneAnalysis?.skyMaskBitmap
+        val skyMaskW = skyMaskBmp?.width ?: 0
+        val skyMaskH = skyMaskBmp?.height ?: 0
+        val skyMaskPx = if (skyMaskBmp != null && skyMaskW > 0 && skyMaskH > 0) {
+            IntArray(skyMaskW * skyMaskH).also { skyMaskBmp.getPixels(it, 0, skyMaskW, 0, 0, skyMaskW, skyMaskH) }
+        } else null
+        val hasAiSubj = sceneAnalysis?.hasSubjectMask == true && aiMaskPx != null
+        val hasAiFace = (sceneAnalysis?.faceCount ?: 0) > 0 && aiMaskPx != null
+        val hasAiSky = sceneAnalysis?.hasSkyMask == true && skyMaskPx != null
+
         for (y in 0 until h) {
             val uy = y * invH
             val rowOff = y * w
-            val dofRadius = lensBlur * smoothstep(0.10f, 0.52f, abs(uy - focusY)) * 6.5f
-            val stepPx = max(1, max(dofRadius, max(denoise * 2.5f, skinSmooth * 3f)).toInt())
+            val my = if (aiMaskH > 0) ((uy * aiMaskH).toInt().coerceIn(0, aiMaskH - 1)) else 0
+            val sy = if (skyMaskH > 0) ((uy * skyMaskH).toInt().coerceIn(0, skyMaskH - 1)) else 0
+            val dofBase = lensBlur * smoothstep(0.10f, 0.52f, abs(uy - focusY)) * 6.5f
+            val stepPx = max(1, max(if (hasAiSubj) lensBlur * 7f else dofBase, max(denoise * 2.5f, skinSmooth * 3f)).toInt())
 
             for (x in 0 until w) {
                 val ux = x * invW
@@ -740,6 +851,13 @@ object PhotoEditorEngine {
                 var r = ((px ushr 16) and 0xFF) / 255f
                 var g = ((px ushr 8) and 0xFF) / 255f
                 var b = (px and 0xFF) / 255f
+
+                val mPx = if (aiMaskPx != null) aiMaskPx[my * aiMaskW + (ux * aiMaskW).toInt().coerceIn(0, aiMaskW - 1)] else 0
+                val subjMask = if (hasAiSubj) ((mPx ushr 16) and 0xFF) / 255f else 0f
+                val faceMask = if (hasAiFace) ((mPx ushr 8) and 0xFF) / 255f else skinMaskCpu(r, g, b)
+                val mkMask = if (hasAiFace) (mPx and 0xFF) / 255f else skinMaskCpu(r, g, b) * 0.45f
+                val skyNeural = if (hasAiSky) ((skyMaskPx[sy * skyMaskW + (ux * skyMaskW).toInt().coerceIn(0, skyMaskW - 1)] ushr 16) and 0xFF) / 255f else 0f
+                val dofRadius = if (hasAiSubj) lensBlur * (1f - subjMask).coerceIn(0f, 1f) * 7f else dofBase
 
                 // 1. Spatial optics & bilateral smoothing
                 if (needSpatial) {
@@ -757,15 +875,15 @@ object PhotoEditorEngine {
                         val dr = r - avgR; val dg = g - avgG; val db = b - avgB
                         val edge = sqrt(dr * dr + dg * dg + db * db)
                         val edgeKeep = 1f - smoothstep(0.05f, 0.24f, edge)
-                        val amt = (denoise * 0.65f * edgeKeep + skinSmooth * 0.75f * skinMaskCpu(r, g, b) * edgeKeep).coerceIn(0f, 0.88f)
+                        val amt = (denoise * 0.65f * edgeKeep + skinSmooth * 0.85f * faceMask * edgeKeep).coerceIn(0f, 0.90f)
                         r += (avgR - r) * amt; g += (avgG - g) * amt; b += (avgB - b) * amt
                     }
                     if (sharpen > 0f) {
-                        val s = sharpen * 1.35f
+                        val s = sharpen * 1.55f
                         r += (r - avgR) * s; g += (g - avgG) * s; b += (b - avgB) * s
                     }
                     if (dofRadius > 0.3f) {
-                        val amt = (dofRadius / 6.5f).coerceIn(0f, 0.92f)
+                        val amt = (dofRadius / 6.5f).coerceIn(0f, 0.94f)
                         r += (avgR - r) * amt; g += (avgG - g) * amt; b += (avgB - b) * amt
                     }
                     if (portraitGlow > 0f) {
@@ -779,14 +897,13 @@ object PhotoEditorEngine {
                     }
                 }
 
-                // 2. Sky replacement
-                if (skyPreset != SkyPreset.None && skyStr > 0f) {
-                    val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
-                    val skyM = ((1f - smoothstep(0.28f, 0.64f, uy)) * smoothstep(0.36f, 0.66f, lum)).coerceIn(0f, 1f)
+                // 2. Sky replacement (driven by real SegFormer Sky mask)
+                if (skyPreset != SkyPreset.None && skyStr > 0f && hasAiSky) {
+                    val skyM = (skyNeural * (if (hasAiSubj) (1f - subjMask) else 1f)).coerceIn(0f, 1f)
                     val sc = evalSkyCpu(ux, uy, skyPreset)
                     val blend = skyM * skyStr
                     r += (sc[0] - r) * blend; g += (sc[1] - g) * blend; b += (sc[2] - b) * blend
-                    if (skyMatch > 0f) {
+                    if (skyMatch > 0f && skyM < 0.95f) {
                         val mk = skyMatch * 0.35f * (1f - skyM)
                         r *= 1f + ((avgSky[0] * 1.25f).coerceIn(0.65f, 1.35f) - 1f) * mk
                         g *= 1f + ((avgSky[1] * 1.25f).coerceIn(0.65f, 1.35f) - 1f) * mk
@@ -798,11 +915,12 @@ object PhotoEditorEngine {
                 if (relightStr > 0f) {
                     val dx = ux - relightX; val dy = uy - relightY
                     val falloff = exp(-(dx * dx + dy * dy) / relightRad2)
-                    val darkSide = (1f - relightStr * 0.28f) + (relightStr * 1.13f) * falloff
+                    val subjBoost = if (hasAiSubj) (0.65f + 0.57f * subjMask) else 1f
+                    val darkSide = (1f - relightStr * 0.34f) + (relightStr * 0.95f * subjBoost + relightStr * 0.34f) * falloff
                     val lk = falloff * relightStr
-                    r *= darkSide * (1f + relightWarm * 0.28f * lk)
-                    g *= darkSide * (1f + relightWarm * 0.06f * lk)
-                    b *= darkSide * (1f - relightWarm * 0.26f * lk)
+                    r *= darkSide * (1f + relightWarm * 0.30f * lk)
+                    g *= darkSide * (1f + relightWarm * 0.07f * lk)
+                    b *= darkSide * (1f - relightWarm * 0.28f * lk)
                 }
 
                 // 4. Neural Filters
@@ -820,8 +938,8 @@ object PhotoEditorEngine {
                     r += (tr - r) * ck; g += (tg - g) * ck; b += (tb - b) * ck
                 }
                 if (makeupBlush > 0f) {
-                    val mk = skinMaskCpu(r, g, b) * makeupBlush * 0.55f
-                    r += (r * 1.14f + 0.02f - r) * mk; g += (g * 0.96f - g) * mk; b += (b * 0.98f - b) * mk
+                    val mk = mkMask * makeupBlush * 0.65f
+                    r += (r * 1.22f + 0.04f - r) * mk; g += (g * 0.92f - g) * mk; b += (b * 0.96f - b) * mk
                 }
                 if (stylePreset.id >= 2 && styleStr > 0f) {
                     val l = (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 1f)

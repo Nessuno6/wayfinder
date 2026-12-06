@@ -25,10 +25,12 @@ import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -99,10 +101,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.droid.wayfinder.data.DecodedPhoto
+import com.droid.wayfinder.data.EraserPoint
+import com.droid.wayfinder.data.EraserStroke
 import com.droid.wayfinder.data.FsPath
 import com.droid.wayfinder.data.NeuralPhotoEngine
 import com.droid.wayfinder.data.NeuralSceneAnalysis
 import com.droid.wayfinder.data.PhotoAdjustments
+import com.droid.wayfinder.data.PhotoEditStore
 import com.droid.wayfinder.data.PhotoEditorEngine
 import com.droid.wayfinder.data.PhotoExportFormat
 import com.droid.wayfinder.data.PhotoFormatEngine
@@ -315,6 +320,12 @@ private fun PhotoViewerContent(
     var showEditor by remember(initialPath, initialUri) { mutableStateOf(startEditing) }
     var studioMode by remember(initialPath, initialUri) { mutableStateOf(StudioMode.Edit) }
     var adjustments by remember { mutableStateOf(PhotoAdjustments()) }
+    var undoStack by remember { mutableStateOf<List<PhotoAdjustments>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<PhotoAdjustments>>(emptyList()) }
+    var eraserActive by remember { mutableStateOf(false) }
+    var eraserStrokes by remember { mutableStateOf<List<EraserStroke>>(emptyList()) }
+    var activeStrokePoints by remember { mutableStateOf<List<EraserPoint>>(emptyList()) }
+    var pendingUriExportFormat by remember { mutableStateOf<PhotoExportFormat?>(null) }
     var compareOriginal by remember { mutableStateOf(false) }
     var histogram by remember { mutableStateOf<RgbHistogram?>(null) }
     var sceneAnalysis by remember { mutableStateOf<NeuralSceneAnalysis?>(null) }
@@ -356,6 +367,10 @@ private fun PhotoViewerContent(
         offset = Offset.Zero
         rotationDeg = 0f
         adjustments = PhotoAdjustments()
+        undoStack = emptyList()
+        redoStack = emptyList()
+        eraserStrokes = emptyList()
+        activeStrokePoints = emptyList()
         compareOriginal = false
         histogram = null
         sceneAnalysis = null
@@ -372,6 +387,14 @@ private fun PhotoViewerContent(
             onSuccess = { photo ->
                 decoded = photo
                 loading = false
+                // Restore saved non-destructive sidecar edit recipe if one exists
+                if (currentFile != null) {
+                    val saved = withContext(Dispatchers.IO) { PhotoEditStore.load(ctx, currentFile.absolutePath) }
+                    if (saved != null) {
+                        adjustments = saved.first
+                        rotationDeg = saved.second
+                    }
+                }
                 histogram = withContext(Dispatchers.Default) {
                     PhotoEditorEngine.computeHistogram(photo.bitmap)
                 }
@@ -391,6 +414,83 @@ private fun PhotoViewerContent(
             analyzingScene = true
             sceneAnalysis = runCatching { NeuralPhotoEngine.analyzeScene(ctx, bmp) }.getOrNull()
             analyzingScene = false
+        }
+    }
+
+    // Persist non-destructive sidecar edit recipe automatically for local files
+    LaunchedEffect(currentFile?.absolutePath, adjustments, rotationDeg) {
+        val path = currentFile?.absolutePath ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            PhotoEditStore.save(ctx, path, adjustments, rotationDeg)
+        }
+    }
+
+    val saveUriLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri ->
+        val fmt = pendingUriExportFormat ?: PhotoExportFormat.JPEG
+        pendingUriExportFormat = null
+        val bmp = decoded?.bitmap ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        exporting = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg, sceneAnalysis)
+                    try {
+                        val cf = when (fmt) {
+                            PhotoExportFormat.PNG -> android.graphics.Bitmap.CompressFormat.PNG
+                            PhotoExportFormat.JPEG -> android.graphics.Bitmap.CompressFormat.JPEG
+                            PhotoExportFormat.WEBP -> android.graphics.Bitmap.CompressFormat.WEBP_LOSSY
+                        }
+                        val q = if (fmt == PhotoExportFormat.PNG) 100 else 92
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            rendered.compress(cf, q, out)
+                            out.flush()
+                        } ?: throw java.io.IOException("Couldn't write destination")
+                    } finally {
+                        if (rendered !== bmp) rendered.recycle()
+                    }
+                }
+            }
+            exporting = false
+            toastMsg = res.fold(onSuccess = { "Saved edited copy" }, onFailure = { e -> "Save failed: ${e.message}" })
+        }
+    }
+
+    fun applyAdjustments(next: PhotoAdjustments) {
+        if (next == adjustments) return
+        undoStack = (undoStack + adjustments).takeLast(30)
+        redoStack = emptyList()
+        adjustments = next
+        compareOriginal = false
+    }
+
+    fun doUndo() {
+        val prev = undoStack.lastOrNull() ?: return
+        redoStack = (redoStack + adjustments).takeLast(30)
+        undoStack = undoStack.dropLast(1)
+        adjustments = prev
+    }
+
+    fun doRedo() {
+        val next = redoStack.lastOrNull() ?: return
+        undoStack = (undoStack + adjustments).takeLast(30)
+        redoStack = redoStack.dropLast(1)
+        adjustments = next
+    }
+
+    fun applyEraserNow() {
+        val cur = decoded ?: return
+        if (eraserStrokes.isEmpty()) return
+        val strokesSnapshot = eraserStrokes
+        eraserStrokes = emptyList()
+        activeStrokePoints = emptyList()
+        scope.launch {
+            toastMsg = "Erasing object…"
+            val erasedBmp = withContext(Dispatchers.Default) {
+                PhotoEditStore.applyObjectEraser(cur.bitmap, strokesSnapshot)
+            }
+            decoded = cur.copy(bitmap = erasedBmp)
+            toastMsg = "Object erased"
         }
     }
 
@@ -450,7 +550,7 @@ private fun PhotoViewerContent(
                 exporting = true
                 scope.launch {
                     val res = withContext(Dispatchers.IO) {
-                        val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg)
+                        val rendered = PhotoEditorEngine.renderEditedBitmap(bmp, adjustments, rotationDeg, sceneAnalysis)
                         try {
                             PhotoFormatEngine.exportConverted(rendered, file.name, dir, fmt)
                         } finally {
@@ -463,6 +563,10 @@ private fun PhotoViewerContent(
                         onFailure = { e -> "Save failed: ${e.message}" },
                     )
                 }
+            } else if (bmp != null) {
+                pendingUriExportFormat = fmt
+                val base = displayTitle.substringBeforeLast('.').ifBlank { "edited_photo" }
+                saveUriLauncher.launch("${base}_edited.${fmt.ext}")
             }
         }
 
@@ -530,10 +634,59 @@ private fun PhotoViewerContent(
                                     scaleY = scale * (if (!compareOriginal && adjustments.flipV) -1f else 1f),
                                     translationX = offset.x,
                                     translationY = offset.y,
-                                    rotationZ = rotationDeg,
+                                    rotationZ = rotationDeg + (if (compareOriginal) 0f else adjustments.straightenDeg),
                                     renderEffect = gpuEffect,
                                 ),
                         )
+                        // Interactive Object Eraser brush overlay when AI Studio → Eraser is active
+                        if (eraserActive && imageBoxSize.width > 0 && imageBoxSize.height > 0) {
+                            val fitScale = kotlin.math.min(
+                                imageBoxSize.width.toFloat() / bmp.width.coerceAtLeast(1),
+                                imageBoxSize.height.toFloat() / bmp.height.coerceAtLeast(1),
+                            )
+                            val dstW = bmp.width * fitScale
+                            val dstH = bmp.height * fitScale
+                            val dstL = (imageBoxSize.width - dstW) * 0.5f
+                            val dstT = (imageBoxSize.height - dstH) * 0.5f
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(bmp, imageBoxSize) {
+                                        detectDragGestures(
+                                            onDragStart = { pos ->
+                                                val nx = ((pos.x - dstL) / dstW).coerceIn(0f, 1f)
+                                                val ny = ((pos.y - dstT) / dstH).coerceIn(0f, 1f)
+                                                activeStrokePoints = listOf(EraserPoint(nx, ny))
+                                            },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                val pos = change.position
+                                                val nx = ((pos.x - dstL) / dstW).coerceIn(0f, 1f)
+                                                val ny = ((pos.y - dstT) / dstH).coerceIn(0f, 1f)
+                                                activeStrokePoints = activeStrokePoints + EraserPoint(nx, ny)
+                                            },
+                                            onDragEnd = {
+                                                if (activeStrokePoints.isNotEmpty()) {
+                                                    eraserStrokes = eraserStrokes + EraserStroke(activeStrokePoints)
+                                                    activeStrokePoints = emptyList()
+                                                }
+                                            },
+                                        )
+                                    },
+                            ) {
+                                val rPx = kotlin.math.min(dstW, dstH) * 0.035f
+                                val allStrokes = eraserStrokes.map { it.points } + listOf(activeStrokePoints)
+                                allStrokes.forEach { pts ->
+                                    pts.forEach { pt ->
+                                        drawCircle(
+                                            color = Color(0x88FF4D8D),
+                                            radius = rPx,
+                                            center = Offset(dstL + pt.x * dstW, dstT + pt.y * dstH),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -581,12 +734,21 @@ private fun PhotoViewerContent(
                         sidePanelMode = true,
                         compareOriginal = compareOriginal,
                         exporting = exporting,
-                        canSave = currentFile != null,
-                        onAdjustmentsChange = { adjustments = it; compareOriginal = false },
+                        canSave = decoded != null,
+                        canUndo = undoStack.isNotEmpty(),
+                        canRedo = redoStack.isNotEmpty(),
+                        eraserActive = eraserActive,
+                        eraserStrokeCount = eraserStrokes.size,
+                        onUndo = ::doUndo,
+                        onRedo = ::doRedo,
+                        onToggleEraser = { eraserActive = it },
+                        onApplyEraser = ::applyEraserNow,
+                        onClearEraser = { eraserStrokes = emptyList(); activeStrokePoints = emptyList() },
+                        onAdjustmentsChange = ::applyAdjustments,
                         onAutoEnhance = onAutoEnhanceAction,
                         onRotate90 = { rotationDeg = (rotationDeg + 90f) % 360f },
                         onToggleCompare = { compareOriginal = !compareOriginal },
-                        onReset = { adjustments = PhotoAdjustments(); rotationDeg = 0f; compareOriginal = false },
+                        onReset = { applyAdjustments(PhotoAdjustments()); rotationDeg = 0f },
                         onSaveCopy = onSaveCopyAction,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
@@ -639,12 +801,21 @@ private fun PhotoViewerContent(
                             sidePanelMode = false,
                             compareOriginal = compareOriginal,
                             exporting = exporting,
-                            canSave = currentFile != null,
-                            onAdjustmentsChange = { adjustments = it; compareOriginal = false },
+                            canSave = decoded != null,
+                            canUndo = undoStack.isNotEmpty(),
+                            canRedo = redoStack.isNotEmpty(),
+                            eraserActive = eraserActive,
+                            eraserStrokeCount = eraserStrokes.size,
+                            onUndo = ::doUndo,
+                            onRedo = ::doRedo,
+                            onToggleEraser = { eraserActive = it },
+                            onApplyEraser = ::applyEraserNow,
+                            onClearEraser = { eraserStrokes = emptyList(); activeStrokePoints = emptyList() },
+                            onAdjustmentsChange = ::applyAdjustments,
                             onAutoEnhance = onAutoEnhanceAction,
                             onRotate90 = { rotationDeg = (rotationDeg + 90f) % 360f },
                             onToggleCompare = { compareOriginal = !compareOriginal },
-                            onReset = { adjustments = PhotoAdjustments(); rotationDeg = 0f; compareOriginal = false },
+                            onReset = { applyAdjustments(PhotoAdjustments()); rotationDeg = 0f },
                             onSaveCopy = onSaveCopyAction,
                         )
                     }

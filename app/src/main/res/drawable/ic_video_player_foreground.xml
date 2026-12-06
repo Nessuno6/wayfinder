@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft outer ring shadow -->
+    <path
+        android:fillColor="#261B0659"
+        android:pathData="M54,28 A27,27 0 1,0 54,82 A27,27 0 1,0 54,28 Z" />
+    <!-- Translucent One UI glass circle disc -->
+    <path
+        android:fillColor="#30FFFFFF"
+        android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z" />
+    <!-- Crisp rounded One UI Play triangle -->
+    <path android:pathData="M45.5,39.2 C45.5,36.8 48.1,35.4 50.1,36.6 L71.2,49.4 C73.2,50.6 73.2,53.4 71.2,54.6 L50.1,67.4 C48.1,68.6 45.5,67.2 45.5,64.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="45"
+                android:startY="36"
+                android:endX="72"
+                android:endY="68">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF0E6FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

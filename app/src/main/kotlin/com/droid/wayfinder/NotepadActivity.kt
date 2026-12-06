@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.droid.wayfinder.data.FsPath
 import com.droid.wayfinder.data.LineEnding
+import com.droid.wayfinder.data.NotepadDraftStore
 import com.droid.wayfinder.data.NotepadEngine
 import com.droid.wayfinder.data.NotepadTab
 import com.droid.wayfinder.data.Settings
@@ -409,6 +410,27 @@ class NotepadActivity : ComponentActivity() {
                     }
                 }
 
+                // Restore any unsaved crash-recovery drafts on launch
+                LaunchedEffect(Unit) {
+                    val recovered = withContext(Dispatchers.IO) {
+                        NotepadDraftStore.loadDrafts(applicationContext) { nextTabIdGen.getAndIncrement() }
+                    }
+                    if (recovered.isNotEmpty() && tabs.isEmpty()) {
+                        tabs.addAll(recovered)
+                        activeTabId = recovered.first().id
+                        showStandaloneHome = false
+                        statusMessage = "Recovered ${recovered.size} unsaved draft(s)"
+                    }
+                }
+
+                // Auto-save unsaved drafts on every text change
+                LaunchedEffect(tabs.toList()) {
+                    val snapshot = tabs.toList()
+                    withContext(Dispatchers.IO) {
+                        NotepadDraftStore.saveDrafts(applicationContext, snapshot)
+                    }
+                }
+
                 SideEffect {
                     activeTabSnapshot = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
                 }
@@ -441,6 +463,30 @@ class NotepadActivity : ComponentActivity() {
                         onOpenFile = { openDocLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*")) },
                         onSaveTab = ::saveTab,
                         onSaveAsTab = ::triggerSaveAs,
+                        onExportPdf = { id ->
+                            val tab = tabs.firstOrNull { it.id == id } ?: return@NotepadScreen
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    NotepadDraftStore.exportToPdf(tab.title, tab.text, tab.path?.let { File(it).parentFile })
+                                }
+                                statusMessage = res.fold(
+                                    onSuccess = { f -> "Exported ${f.name}" },
+                                    onFailure = { e -> "PDF export failed: ${e.message}" },
+                                )
+                            }
+                        },
+                        onExportHtml = { id ->
+                            val tab = tabs.firstOrNull { it.id == id } ?: return@NotepadScreen
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    NotepadDraftStore.exportToHtml(tab.title, tab.text, tab.path?.let { File(it).parentFile })
+                                }
+                                statusMessage = res.fold(
+                                    onSuccess = { f -> "Exported ${f.name}" },
+                                    onFailure = { e -> "HTML export failed: ${e.message}" },
+                                )
+                            }
+                        },
                         onUpdateTabText = { id, newText, pushUndo ->
                             statusMessage = null
                             updateTab(id) { cur ->

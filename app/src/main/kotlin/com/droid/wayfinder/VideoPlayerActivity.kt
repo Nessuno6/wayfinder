@@ -6,21 +6,40 @@ package com.droid.wayfinder
 import android.app.ActivityOptions
 import android.app.HandoffActivityData
 import android.app.HandoffActivityDataRequestInfo
+import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.graphics.Rect
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.OpenableColumns
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.layout.ContentScale
+import com.droid.wayfinder.data.formatSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -171,6 +190,39 @@ class VideoPlayerActivity : ComponentActivity() {
     @Volatile private var activeVideoPath: String? = null
     @Volatile private var activeVideoName: String? = null
     @Volatile private var activePositionMs: Long = 0L
+    @Volatile private var isCurrentlyPlaying: Boolean = false
+    @Volatile private var bgAudioEnabled: Boolean = false
+    private var inPipState by mutableStateOf(false)
+    private var activePlayerRef: ExoPlayer? = null
+
+    private fun enterPipIfPossible() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        runCatching {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (isCurrentlyPlaying && !bgAudioEnabled && (activeVideoPath != null || intent.data != null)) {
+            enterPipIfPossible()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPipState = isInPictureInPictureMode
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!bgAudioEnabled && !isInPictureInPictureMode) {
+            activePlayerRef?.pause()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -190,6 +242,7 @@ class VideoPlayerActivity : ComponentActivity() {
         val initialPath = intent.getStringExtra(EXTRA_VIDEO_PATH)?.takeIf { it.isNotBlank() }
             ?: intent.data?.takeIf { it.scheme == "file" }?.path
         val initialUri = if (initialPath == null) intent.data else null
+        val launchedStandalone = initialPath == null && initialUri == null
         val startPositionMs = intent.getLongExtra(EXTRA_START_POSITION_MS, 0L).coerceAtLeast(0L)
         activeVideoPath = initialPath
         activeVideoName = initialPath?.let { File(it).name }
@@ -197,32 +250,64 @@ class VideoPlayerActivity : ComponentActivity() {
 
         setContent {
             WayfinderTheme(dark = true) {
-                VideoPlayerContent(
-                    initialPath = initialPath,
-                    initialUri = initialUri,
-                    initialPositionMs = startPositionMs,
-                    isMultiWindow = isInMultiWindowMode,
-                    queryName = ::queryDisplayName,
-                    getBrightness = { window.attributes.screenBrightness.takeIf { it >= 0f } ?: 0.5f },
-                    setBrightness = { b ->
-                        window.attributes = window.attributes.apply {
-                            screenBrightness = b.coerceIn(0.02f, 1f)
-                        }
-                    },
-                    onToggleSystemBars = { show ->
-                        val ctrl = WindowCompat.getInsetsController(window, window.decorView)
-                        if (show) ctrl.show(WindowInsetsCompat.Type.systemBars())
-                        else ctrl.hide(WindowInsetsCompat.Type.systemBars())
-                    },
-                    onPlaybackSnapshot = { path, name, posMs ->
-                        activeVideoPath = path
-                        activeVideoName = name
-                        activePositionMs = posMs
-                    },
-                    onShareFile = ::shareLocalFile,
-                    onShareUri = ::shareUri,
-                    onClose = { finish() },
-                )
+                var selectedPath by remember { mutableStateOf(initialPath) }
+                var selectedUri by remember { mutableStateOf(initialUri) }
+
+                val openVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) {
+                        selectedPath = null
+                        selectedUri = uri
+                    }
+                }
+
+                if (selectedPath == null && selectedUri == null) {
+                    VideoPlayerStandaloneHome(
+                        onPickVideo = { openVideoLauncher.launch(arrayOf("video/*")) },
+                        onSelectLocalVideo = { file ->
+                            selectedPath = file.absolutePath
+                            selectedUri = null
+                        },
+                    )
+                } else {
+                    VideoPlayerContent(
+                        initialPath = selectedPath,
+                        initialUri = selectedUri,
+                        initialPositionMs = startPositionMs,
+                        isMultiWindow = isInMultiWindowMode,
+                        inPipMode = inPipState,
+                        queryName = ::queryDisplayName,
+                        getBrightness = { window.attributes.screenBrightness.takeIf { it >= 0f } ?: 0.5f },
+                        setBrightness = { b ->
+                            window.attributes = window.attributes.apply {
+                                screenBrightness = b.coerceIn(0.02f, 1f)
+                            }
+                        },
+                        onToggleSystemBars = { show ->
+                            val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+                            if (show) ctrl.show(WindowInsetsCompat.Type.systemBars())
+                            else ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                        },
+                        onRegisterPlayer = { p -> activePlayerRef = p },
+                        onBgAudioChanged = { bgAudioEnabled = it },
+                        onEnterPip = ::enterPipIfPossible,
+                        onPlaybackSnapshot = { path, name, posMs, playing ->
+                            activeVideoPath = path
+                            activeVideoName = name
+                            activePositionMs = posMs
+                            isCurrentlyPlaying = playing
+                        },
+                        onShareFile = ::shareLocalFile,
+                        onShareUri = ::shareUri,
+                        onClose = {
+                            if (launchedStandalone) {
+                                selectedPath = null
+                                selectedUri = null
+                            } else {
+                                finish()
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -281,11 +366,15 @@ private fun VideoPlayerContent(
     initialUri: Uri?,
     initialPositionMs: Long,
     isMultiWindow: Boolean,
+    inPipMode: Boolean,
     queryName: (Uri) -> String?,
     getBrightness: () -> Float,
     setBrightness: (Float) -> Unit,
     onToggleSystemBars: (Boolean) -> Unit,
-    onPlaybackSnapshot: (path: String?, name: String, posMs: Long) -> Unit,
+    onRegisterPlayer: (ExoPlayer?) -> Unit,
+    onBgAudioChanged: (Boolean) -> Unit,
+    onEnterPip: () -> Unit,
+    onPlaybackSnapshot: (path: String?, name: String, posMs: Long, playing: Boolean) -> Unit,
     onShareFile: (File) -> Unit,
     onShareUri: (Uri, String) -> Unit,
     onClose: () -> Unit,
@@ -332,28 +421,58 @@ private fun VideoPlayerContent(
     var speedMenuOpen by remember { mutableStateOf(false) }
     var tracksDialogOpen by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
+    var bgAudio by remember { mutableStateOf(false) }
+    var externalSubUri by remember { mutableStateOf<Uri?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var hudBadge by remember { mutableStateOf<String?>(null) }
     var usedInitialSeek by remember { mutableStateOf(false) }
 
-    // Load active video into ExoPlayer
-    LaunchedEffect(currentFile?.absolutePath, initialUri) {
+    val subPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            externalSubUri = uri
+            hudBadge = "External subtitle loaded"
+        }
+    }
+
+    val mediaKey = currentFile?.absolutePath ?: initialUri?.toString().orEmpty()
+
+    // Load active video (with auto-discovered or user-picked external subtitle + saved resume position)
+    LaunchedEffect(currentFile?.absolutePath, initialUri, externalSubUri) {
         val uri = when {
             currentFile != null -> Uri.fromFile(currentFile)
             initialUri != null -> initialUri
             else -> return@LaunchedEffect
         }
-        player.setMediaItem(MediaItem.fromUri(uri))
+        val builder = MediaItem.Builder().setUri(uri)
+        val subUri = externalSubUri ?: currentFile?.let { VideoPlayerEngine.findMatchingSubtitle(it) }?.let { Uri.fromFile(it) }
+        if (subUri != null) {
+            val subName = queryName(subUri) ?: subUri.lastPathSegment ?: "subtitle.srt"
+            val subCfg = MediaItem.SubtitleConfiguration.Builder(subUri)
+                .setMimeType(VideoPlayerEngine.subtitleMimeType(subName))
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            builder.setSubtitleConfigurations(listOf(subCfg))
+        }
+        val preservePos = if (externalSubUri != null) player.currentPosition.coerceAtLeast(0L) else 0L
+        player.setMediaItem(builder.build())
         player.prepare()
-        if (!usedInitialSeek && initialPositionMs > 0L) {
-            usedInitialSeek = true
-            player.seekTo(initialPositionMs)
+        val seekTarget = when {
+            preservePos > 0L -> preservePos
+            !usedInitialSeek && initialPositionMs > 0L -> {
+                usedInitialSeek = true; initialPositionMs
+            }
+            else -> VideoPlayerEngine.loadResumePosition(ctx, mediaKey)
+        }
+        if (seekTarget > 0L) {
+            player.seekTo(seekTarget)
+            if (preservePos == 0L) hudBadge = "Resumed at ${VideoPlayerEngine.formatDuration(seekTarget)}"
         }
         player.playWhenReady = true
     }
 
     // Listen to player events
     DisposableEffect(player) {
+        onRegisterPlayer(player)
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -375,20 +494,26 @@ private fun VideoPlayerContent(
         }
         player.addListener(listener)
         onDispose {
+            VideoPlayerEngine.saveResumePosition(ctx, mediaKey, player.currentPosition, player.duration)
+            onRegisterPlayer(null)
             player.removeListener(listener)
             player.release()
         }
     }
 
-    // Poll playback position & update Handoff snapshot
+    // Poll playback position, save resume point & update Handoff snapshot
     LaunchedEffect(player, currentFile?.absolutePath, displayTitle) {
+        var ticks = 0
         while (true) {
             if (!isScrubbing) {
                 positionMs = player.currentPosition.coerceAtLeast(0L)
             }
             val dur = player.duration
             if (dur > 0L) durationMs = dur
-            onPlaybackSnapshot(currentFile?.absolutePath, displayTitle, positionMs)
+            onPlaybackSnapshot(currentFile?.absolutePath, displayTitle, positionMs, player.isPlaying)
+            if (++ticks % 10 == 0 && durationMs > 0L) {
+                VideoPlayerEngine.saveResumePosition(ctx, mediaKey, positionMs, durationMs)
+            }
             delay(350L)
         }
     }
@@ -629,9 +754,9 @@ private fun VideoPlayerContent(
             }
         }
 
-        // Top One UI 9 Glass Header
+        // Top One UI 9 Glass Header (hidden in PiP)
         AnimatedVisibility(
-            visible = controlsVisible && !locked,
+            visible = controlsVisible && !locked && !inPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -726,6 +851,29 @@ private fun VideoPlayerContent(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
+                            .background(if (bgAudio) Color(0xFF3E91FF).copy(alpha = 0.35f) else Color.Transparent)
+                            .clickable {
+                                bgAudio = !bgAudio
+                                onBgAudioChanged(bgAudio)
+                                hudBadge = if (bgAudio) "Background audio ON" else "Background audio OFF"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.Headphones, "Background audio", tint = if (bgAudio) Color(0xFF82B8FF) else Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onEnterPip),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.PictureInPictureAlt, "Picture-in-Picture", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
                             .clickable { tracksDialogOpen = true },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -758,9 +906,9 @@ private fun VideoPlayerContent(
             }
         }
 
-        // Bottom One UI 9 Glass Transport Card
+        // Bottom One UI 9 Glass Transport Card (hidden in PiP)
         AnimatedVisibility(
-            visible = controlsVisible && !locked,
+            visible = controlsVisible && !locked && !inPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -936,6 +1084,16 @@ private fun VideoPlayerContent(
                                 tracksDialogOpen = false
                             }
                         }
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = {
+                                tracksDialogOpen = false
+                                subPickerLauncher.launch(arrayOf("application/x-subrip", "text/vtt", "text/*", "*/*"))
+                            },
+                            shape = OneUiShapes.Capsule,
+                        ) {
+                            Text("Load external subtitle (.srt / .vtt)")
+                        }
                     }
                 },
                 confirmButton = {
@@ -1011,4 +1169,139 @@ private fun extractTracks(player: ExoPlayer, trackType: Int): List<VideoTrackOpt
         }
     }
     return out
+}
+
+/**
+ * Standalone One UI 9 Video Player Home screen shown when launched from the App Drawer ("Video Player").
+ * Scans recent videos across DCIM, Movies, and Download with Coil video frame thumbnails & resume badges.
+ */
+@Composable
+private fun VideoPlayerStandaloneHome(
+    onPickVideo: () -> Unit,
+    onSelectLocalVideo: (File) -> Unit,
+) {
+    val ctx = LocalContext.current
+    var videos by remember { mutableStateOf<List<File>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        val found = withContext(Dispatchers.IO) {
+            val root = Environment.getExternalStorageDirectory()
+            val dirs = listOf(
+                File(root, "Movies"),
+                File(root, "DCIM"),
+                File(root, "Download"),
+            )
+            dirs.filter { it.isDirectory }
+                .flatMap { d ->
+                    d.walkTopDown().maxDepth(3)
+                        .filter { it.isFile && !it.name.startsWith('.') && VideoPlayerEngine.isSupportedVideo(it.name) }
+                        .toList()
+                }
+                .distinctBy { it.absolutePath }
+                .sortedByDescending { it.lastModified() }
+                .take(100)
+        }
+        videos = found
+        loading = false
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF010102))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Video Player",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+                Text(
+                    text = "Media3 · PiP · Subtitles · Handoff",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF9E9EA4),
+                )
+            }
+            Button(
+                onClick = onPickVideo,
+                shape = OneUiShapes.Capsule,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7238EB)),
+            ) {
+                Text("Open file", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFF9A5BFF))
+            }
+            videos.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OneUiIcon(OneUiIcons.Video, null, Modifier.size(48.dp), tint = Color(0xFF6E6E74))
+                    Text("No recent videos found", color = Color(0xFFA0A0A6))
+                    Button(onClick = onPickVideo, shape = OneUiShapes.Capsule) { Text("Browse videos") }
+                }
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 156.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(videos, key = { it.absolutePath }) { file ->
+                    val resumeMs = remember(file.absolutePath) { VideoPlayerEngine.loadResumePosition(ctx, file.absolutePath) }
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF17171B))
+                            .clickable { onSelectLocalVideo(file) },
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF0E0E12)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            coil3.compose.AsyncImage(
+                                model = file,
+                                contentDescription = file.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (resumeMs > 0L) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .clip(OneUiShapes.Capsule)
+                                        .background(Color(0xCC000000))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "Resume ${VideoPlayerEngine.formatDuration(resumeMs)}",
+                                        fontSize = 9.sp,
+                                        color = Color(0xFFD0B8FF),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(file.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatSize(file.length()), color = Color(0xFF9898A0), fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

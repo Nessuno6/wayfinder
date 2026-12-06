@@ -4,12 +4,15 @@
 package com.droid.wayfinder.data
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.ColorSpace
 import android.graphics.Gainmap
 import android.graphics.Matrix
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import kotlin.math.abs
 import kotlin.math.exp
@@ -150,8 +153,20 @@ object PhotoEditorEngine {
         ),
     )
 
+    private const val TAG = "PhotoEditorEngine"
+
+    private val fallbackMaskBitmap: Bitmap by lazy {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply {
+            // R=128 (neutral subject), G=0 (no face), B=0 (no makeup)
+            setPixel(0, 0, android.graphics.Color.argb(255, 128, 0, 0))
+        }
+    }
+
     private const val AGSL_SHADER = """
         uniform shader image;
+        uniform shader aiMask;
+        uniform float hasAiSubject;
+        uniform float hasAiFace;
         uniform float2 resolution;
         uniform float exposureMul;
         uniform float contrast;
@@ -166,18 +181,15 @@ object PhotoEditorEngine {
         uniform float vignette;
         uniform float maxRange;
 
-        // Relight
         uniform float relightStr;
         uniform float2 relightPos;
         uniform float relightRad;
         uniform float relightWarm;
 
-        // Sky Replacement
         uniform float skyPreset;
         uniform float skyStr;
         uniform float skyMatch;
 
-        // Neural Filters
         uniform float skinSmooth;
         uniform float portraitGlow;
         uniform float colorizeBw;
@@ -185,7 +197,6 @@ object PhotoEditorEngine {
         uniform float stylePreset;
         uniform float styleStr;
 
-        // Optics
         uniform float lensBlur;
         uniform float focusY;
         uniform float sharpen;
@@ -195,42 +206,32 @@ object PhotoEditorEngine {
             return dot(col, float3(0.2126, 0.7152, 0.0722));
         }
 
-        // Skin tone likelihood mask (0..1)
-        float skinMask(float3 c) {
-            float r = c.r;
-            float g = c.g;
-            float b = c.b;
-            float rg = smoothstep(0.02, 0.14, r - g);
-            float gb = smoothstep(-0.02, 0.10, g - b);
-            float br = smoothstep(0.15, 0.35, r) * (1.0 - smoothstep(0.88, 1.0, b));
+        float skinColorFallback(float3 c) {
+            float rg = smoothstep(0.02, 0.14, c.r - c.g);
+            float gb = smoothstep(-0.02, 0.10, c.g - c.b);
+            float br = smoothstep(0.15, 0.35, c.r) * (1.0 - smoothstep(0.88, 1.0, c.b));
             return clamp(rg * gb * br, 0.0, 1.0);
         }
 
-        // Procedural HDR sky gradient
         float3 evalSkyColor(float2 uv, float preset) {
-            float t = clamp(uv.y * 1.65, 0.0, 1.0);
+            float t = clamp(uv.y * 1.55, 0.0, 1.0);
             if (preset < 1.5) {
-                // Clear Blue
-                return mix(float3(0.16, 0.48, 0.94), float3(0.66, 0.85, 0.99), t);
+                return mix(float3(0.12, 0.45, 0.96), float3(0.66, 0.86, 1.0), t);
             } else if (preset < 2.5) {
-                // Golden Sunset
-                float3 top = float3(0.22, 0.24, 0.56);
-                float3 mid = float3(0.95, 0.42, 0.26);
-                float3 hor = float3(1.18, 0.78, 0.38);
+                float3 top = float3(0.20, 0.22, 0.56);
+                float3 mid = float3(0.98, 0.42, 0.24);
+                float3 hor = float3(1.18, 0.78, 0.36);
                 return t < 0.5 ? mix(top, mid, t * 2.0) : mix(mid, hor, (t - 0.5) * 2.0);
             } else if (preset < 3.5) {
-                // Dramatic Storm
                 float wave = 0.5 + 0.5 * sin(uv.x * 9.0 + uv.y * 5.0) * cos(uv.x * 4.0 - uv.y * 7.0);
-                return mix(float3(0.14, 0.17, 0.23), float3(0.42, 0.47, 0.54), t * 0.7 + wave * 0.3);
+                return mix(float3(0.12, 0.16, 0.22), float3(0.44, 0.49, 0.56), t * 0.7 + wave * 0.3);
             } else if (preset < 4.5) {
-                // Twilight Purple
-                return mix(float3(0.12, 0.09, 0.32), float3(0.82, 0.42, 0.62), t);
+                return mix(float3(0.11, 0.08, 0.34), float3(0.86, 0.40, 0.64), t);
             } else {
-                // Starry Night
-                float3 base = mix(float3(0.02, 0.04, 0.12), float3(0.08, 0.14, 0.28), t);
+                float3 base = mix(float3(0.02, 0.04, 0.12), float3(0.08, 0.15, 0.30), t);
                 float h = fract(sin(dot(floor(uv * 180.0), float2(12.9898, 78.233))) * 43758.5453);
-                float star = step(0.994, h) * (1.0 - t * 0.75);
-                return base + float3(star * 1.15);
+                float star = step(0.993, h) * (1.0 - t * 0.75);
+                return base + float3(star * 1.2);
             }
         }
 
@@ -240,119 +241,131 @@ object PhotoEditorEngine {
             half4 src = image.eval(fragCoord);
             float3 c = float3(src.rgb);
 
-            // 1. Spatial Optics & Bilateral Filters (Denoise, Skin Smooth, Sharpen, Lens Blur)
-            bool needSpatial = (denoise > 0.01 || skinSmooth > 0.01 || sharpen > 0.01 || lensBlur > 0.01 || portraitGlow > 0.01 || (stylePreset > 0.5 && stylePreset < 1.5 && styleStr > 0.01));
-            if (needSpatial) {
-                float blurDist = abs(uv.y - focusY);
-                float dofRadius = lensBlur * smoothstep(0.10, 0.52, blurDist) * 7.5;
-                float stepPx = max(1.5, max(dofRadius, max(denoise * 2.6, skinSmooth * 3.0)));
+            // Sample real neural masks (R=Subject, G=FaceSkin, B=Makeup)
+            half4 mSample = aiMask.eval(fragCoord);
+            float subjMask = hasAiSubject > 0.5 ? float(mSample.r) : 0.0;
+            float faceSkinMask = hasAiFace > 0.5 ? float(mSample.g) : skinColorFallback(c);
+            float makeupMask = hasAiFace > 0.5 ? float(mSample.b) : (skinColorFallback(c) * 0.45);
+
+            // 1. Spatial Optics & Neural Bokeh / Denoise / Skin Smooth / Sharpen
+            float spatialSum = denoise + skinSmooth + sharpen + lensBlur + portraitGlow;
+            if (spatialSum > 0.01 || (stylePreset > 0.5 && stylePreset < 1.5 && styleStr > 0.01)) {
+                float bgFactor = hasAiSubject > 0.5
+                    ? clamp(1.0 - subjMask, 0.0, 1.0)
+                    : smoothstep(0.10, 0.52, abs(uv.y - focusY));
+                float dofRadius = lensBlur * bgFactor * 14.0;
+                float stepPx = max(1.6, max(dofRadius, max(denoise * 3.0, skinSmooth * 4.0)));
+
                 float3 n0 = float3(image.eval(fragCoord + float2( stepPx, 0.0)).rgb);
                 float3 n1 = float3(image.eval(fragCoord + float2(-stepPx, 0.0)).rgb);
                 float3 n2 = float3(image.eval(fragCoord + float2(0.0,  stepPx)).rgb);
                 float3 n3 = float3(image.eval(fragCoord + float2(0.0, -stepPx)).rgb);
-                float3 n4 = float3(image.eval(fragCoord + float2( stepPx * 0.7,  stepPx * 0.7)).rgb);
-                float3 n5 = float3(image.eval(fragCoord + float2(-stepPx * 0.7,  stepPx * 0.7)).rgb);
-                float3 n6 = float3(image.eval(fragCoord + float2( stepPx * 0.7, -stepPx * 0.7)).rgb);
-                float3 n7 = float3(image.eval(fragCoord + float2(-stepPx * 0.7, -stepPx * 0.7)).rgb);
+                float3 n4 = float3(image.eval(fragCoord + float2( stepPx * 0.707,  stepPx * 0.707)).rgb);
+                float3 n5 = float3(image.eval(fragCoord + float2(-stepPx * 0.707,  stepPx * 0.707)).rgb);
+                float3 n6 = float3(image.eval(fragCoord + float2( stepPx * 0.707, -stepPx * 0.707)).rgb);
+                float3 n7 = float3(image.eval(fragCoord + float2(-stepPx * 0.707, -stepPx * 0.707)).rgb);
                 float3 avg = (n0 + n1 + n2 + n3 + n4 + n5 + n6 + n7) * 0.125;
 
-                // Edge-preserving bilateral Denoise & Skin Smoothing
+                // Edge-preserving bilateral Denoise & Neural Face Skin Smoothing
                 if (denoise > 0.01 || skinSmooth > 0.01) {
                     float edge = length(c - avg);
-                    float edgeKeep = 1.0 - smoothstep(0.05, 0.24, edge);
-                    float smoothAmt = clamp(denoise * 0.65 * edgeKeep + skinSmooth * 0.75 * skinMask(c) * edgeKeep, 0.0, 0.88);
+                    float edgeKeep = 1.0 - smoothstep(0.06, 0.28, edge);
+                    float smoothAmt = clamp(denoise * 0.75 * edgeKeep + skinSmooth * 0.88 * faceSkinMask * edgeKeep, 0.0, 0.92);
                     c = mix(c, avg, smoothAmt);
                 }
 
                 // Unsharp Mask Sharpening
                 if (sharpen > 0.01) {
-                    c = c + (c - avg) * (sharpen * 1.35);
+                    c = c + (c - avg) * (sharpen * 1.65);
                 }
 
-                // Lens Blur (Depth-of-Field Bokeh)
-                if (dofRadius > 0.3) {
-                    float blurAmt = clamp(dofRadius / 6.5, 0.0, 0.92);
-                    c = mix(c, avg, blurAmt);
+                // Real Subject-Aware Portrait Lens Blur (multi-ring bokeh)
+                if (dofRadius > 0.4) {
+                    float r2 = stepPx * 0.5;
+                    float3 m0 = float3(image.eval(fragCoord + float2( r2, 0.0)).rgb);
+                    float3 m1 = float3(image.eval(fragCoord + float2(-r2, 0.0)).rgb);
+                    float3 m2 = float3(image.eval(fragCoord + float2(0.0,  r2)).rgb);
+                    float3 m3 = float3(image.eval(fragCoord + float2(0.0, -r2)).rgb);
+                    float3 bokeh = (avg * 0.65) + ((m0 + m1 + m2 + m3) * 0.25 * 0.35);
+                    float blurAmt = clamp(bgFactor * lensBlur * 1.15, 0.0, 0.96);
+                    c = mix(c, bokeh, blurAmt);
                 }
 
-                // Portrait Glow (Soft studio bloom)
+                // Portrait Glow (Studio bloom biased toward subject/face)
                 if (portraitGlow > 0.01) {
-                    float gl = smoothstep(0.35, 0.95, lumaOf(avg));
-                    c = c + avg * (portraitGlow * 0.28 * gl);
+                    float gl = smoothstep(0.30, 0.92, lumaOf(avg));
+                    float boost = hasAiSubject > 0.5 ? mix(0.35, 1.0, subjMask) : 1.0;
+                    c = c + avg * (portraitGlow * 0.34 * gl * boost);
                 }
 
-                // Oil Paint style smoothing
+                // Oil Paint Style
                 if (stylePreset > 0.5 && stylePreset < 1.5 && styleStr > 0.01) {
-                    float3 oil = floor(avg * 9.0 + 0.5) / 9.0;
-                    c = mix(c, oil, styleStr * 0.75);
+                    float3 oil = floor(avg * 8.0 + 0.5) / 8.0;
+                    c = mix(c, oil, styleStr * 0.85);
                 }
             }
 
-            // 2. Sky Replacement + Auto Scene Color Match
+            // 2. Subject-Aware Sky Replacement + Auto Scene Color Match
             if (skyPreset > 0.5 && skyStr > 0.01) {
                 float lum = lumaOf(c);
-                float upperMask = 1.0 - smoothstep(0.28, 0.64, uv.y);
-                float brightMask = smoothstep(0.36, 0.66, lum);
-                float skyMask = clamp(upperMask * brightMask, 0.0, 1.0);
+                float upperMask = 1.0 - smoothstep(0.30, 0.68, uv.y);
+                float brightMask = smoothstep(0.32, 0.62, lum);
+                float bgProtect = hasAiSubject > 0.5 ? (1.0 - subjMask) : 1.0;
+                float skyMask = clamp(upperMask * brightMask * bgProtect, 0.0, 1.0);
                 float3 newSky = evalSkyColor(uv, skyPreset);
                 c = mix(c, newSky, skyMask * skyStr);
 
-                // Automatic foreground color & lighting match to the replacement sky
                 if (skyMatch > 0.01) {
                     float3 avgSky = evalSkyColor(float2(0.5, 0.45), skyPreset);
-                    float3 matchTint = mix(float3(1.0), clamp(avgSky * 1.25, 0.65, 1.35), skyMatch * 0.35 * (1.0 - skyMask));
+                    float3 matchTint = mix(float3(1.0), clamp(avgSky * 1.25, 0.65, 1.38), skyMatch * 0.42 * (1.0 - skyMask));
                     c *= matchTint;
                 }
             }
 
-            // 3. Relight (Directional 3D virtual light across scene)
+            // 3. Subject-Aware Relight (Directional 3D key light)
             if (relightStr > 0.01) {
                 float2 d = uv - relightPos;
                 float dist2 = dot(d, d);
                 float falloff = exp(-dist2 / max(0.05, relightRad * relightRad));
                 float3 lightTint = float3(
-                    1.0 + relightWarm * 0.28,
-                    1.0 + relightWarm * 0.06,
-                    1.0 - relightWarm * 0.26
+                    1.0 + relightWarm * 0.30,
+                    1.0 + relightWarm * 0.07,
+                    1.0 - relightWarm * 0.28
                 );
-                float darkSide = mix(1.0 - relightStr * 0.28, 1.0 + relightStr * 0.85, falloff);
+                float subjBoost = hasAiSubject > 0.5 ? mix(0.65, 1.22, subjMask) : 1.0;
+                float darkSide = mix(1.0 - relightStr * 0.34, 1.0 + relightStr * 0.95 * subjBoost, falloff);
                 c *= darkSide * mix(float3(1.0), lightTint, falloff * relightStr);
             }
 
-            // 4. Neural Filters: B&W Colorize, Makeup/Blush, & Style Transfer
+            // 4. Neural Filters: B&W Colorize, Face Makeup/Blush, & Style Transfer
             if (colorizeBw > 0.01) {
                 float l = clamp(lumaOf(c), 0.0, 1.0);
-                float3 shadowCol = float3(l * 0.86, l * 0.94, l * 1.14);
-                float3 midCol = float3(l * 1.12, l * 1.01, l * 0.86);
-                float3 highCol = float3(l * 1.06, l * 1.03, l * 0.96);
+                float3 shadowCol = float3(l * 0.84, l * 0.94, l * 1.16);
+                float3 midCol = float3(l * 1.15, l * 1.02, l * 0.84);
+                float3 highCol = float3(l * 1.08, l * 1.04, l * 0.94);
                 float3 tinted = l < 0.45 ? mix(shadowCol, midCol, l / 0.45) : mix(midCol, highCol, (l - 0.45) / 0.55);
-                c = mix(c, tinted, colorizeBw * 0.85);
+                c = mix(c, tinted, colorizeBw * 0.90);
             }
 
             if (makeupBlush > 0.01) {
-                float sm = skinMask(c);
-                float3 warmRose = float3(c.r * 1.14 + 0.02, c.g * 0.96, c.b * 0.98);
-                c = mix(c, warmRose, sm * makeupBlush * 0.55);
+                float3 warmRose = float3(c.r * 1.22 + 0.04, c.g * 0.92, c.b * 0.96);
+                c = mix(c, warmRose, clamp(makeupMask, 0.0, 1.0) * makeupBlush * 0.65);
             }
 
             if (stylePreset > 1.5 && styleStr > 0.01) {
                 float l = lumaOf(c);
                 float3 styled = c;
                 if (stylePreset < 2.5) {
-                    // Cyberpunk Neon (cyan shadows, magenta highlights)
-                    styled = mix(float3(0.04, 0.82, 0.95), float3(1.0, 0.18, 0.72), clamp(l * 1.25, 0.0, 1.0));
+                    styled = mix(float3(0.04, 0.84, 0.96), float3(1.0, 0.16, 0.72), clamp(l * 1.25, 0.0, 1.0));
                 } else if (stylePreset < 3.5) {
-                    // Kodak 400 Film
-                    styled = float3(c.r * 1.08 + 0.02, c.g * 1.03 + 0.01, c.b * 0.90 + 0.03);
+                    styled = float3(c.r * 1.10 + 0.02, c.g * 1.04 + 0.01, c.b * 0.88 + 0.03);
                 } else if (stylePreset < 4.5) {
-                    // Anime Cel Art
                     styled = floor(c * 5.0 + 0.5) / 5.0;
                 } else {
-                    // Noir Comic
                     float k = smoothstep(0.28, 0.68, l);
                     styled = float3(k);
                 }
-                c = mix(c, styled, styleStr * 0.85);
+                c = mix(c, styled, styleStr * 0.88);
             }
 
             // 5. Core RAW Tone & White Balance Pipeline
@@ -399,11 +412,25 @@ object PhotoEditorEngine {
         widthPx: Float,
         heightPx: Float,
         isHdr: Boolean = false,
+        sceneAnalysis: NeuralSceneAnalysis? = null,
     ): RenderEffect? {
         if (!adj.hasColorEdits) return null
         return runCatching {
             val shader = RuntimeShader(AGSL_SHADER)
-            shader.setFloatUniform("resolution", max(widthPx, 1f), max(heightPx, 1f))
+            val safeW = max(widthPx, 1f)
+            val safeH = max(heightPx, 1f)
+
+            val maskBmp = sceneAnalysis?.maskBitmap ?: fallbackMaskBitmap
+            val maskShader = BitmapShader(maskBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val m = Matrix().apply {
+                setScale(safeW / maskBmp.width.coerceAtLeast(1), safeH / maskBmp.height.coerceAtLeast(1))
+            }
+            maskShader.setLocalMatrix(m)
+            shader.setInputShader("aiMask", maskShader)
+            shader.setFloatUniform("hasAiSubject", if (sceneAnalysis?.hasSubjectMask == true) 1f else 0f)
+            shader.setFloatUniform("hasAiFace", if ((sceneAnalysis?.faceCount ?: 0) > 0) 1f else 0f)
+
+            shader.setFloatUniform("resolution", safeW, safeH)
             shader.setFloatUniform("exposureMul", 2f.pow(adj.exposureEv))
             shader.setFloatUniform("contrast", adj.contrast / 100f)
             shader.setFloatUniform("highlights", adj.highlights / 100f)
@@ -417,18 +444,15 @@ object PhotoEditorEngine {
             shader.setFloatUniform("vignette", adj.vignette / 100f)
             shader.setFloatUniform("maxRange", if (isHdr) 8.0f else 1.0f)
 
-            // Relight
             shader.setFloatUniform("relightStr", adj.relightStrength / 100f)
             shader.setFloatUniform("relightPos", 0.5f + adj.relightX / 200f, 0.5f + adj.relightY / 200f)
             shader.setFloatUniform("relightRad", (adj.relightRadius / 100f).coerceIn(0.15f, 1.2f))
             shader.setFloatUniform("relightWarm", adj.relightWarmth / 100f)
 
-            // Sky Replacement
             shader.setFloatUniform("skyPreset", adj.skyPreset.id.toFloat())
             shader.setFloatUniform("skyStr", adj.skyStrength / 100f)
             shader.setFloatUniform("skyMatch", adj.skySceneMatch / 100f)
 
-            // Neural Filters
             shader.setFloatUniform("skinSmooth", adj.skinSmooth / 100f)
             shader.setFloatUniform("portraitGlow", adj.portraitGlow / 100f)
             shader.setFloatUniform("colorizeBw", adj.colorizeBw / 100f)
@@ -436,13 +460,14 @@ object PhotoEditorEngine {
             shader.setFloatUniform("stylePreset", adj.stylePreset.id.toFloat())
             shader.setFloatUniform("styleStr", adj.styleStrength / 100f)
 
-            // Optics
             shader.setFloatUniform("lensBlur", adj.lensBlur / 100f)
             shader.setFloatUniform("focusY", 0.5f + adj.focusY / 200f)
             shader.setFloatUniform("sharpen", adj.sharpen / 100f)
             shader.setFloatUniform("denoise", adj.denoise / 100f)
 
             RenderEffect.createRuntimeShaderEffect(shader, "image")
+        }.onFailure { e ->
+            Log.e(TAG, "AGSL RuntimeShader failed: ${e.message}", e)
         }.getOrNull()
     }
 

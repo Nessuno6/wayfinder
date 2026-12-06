@@ -15,8 +15,8 @@ android {
     minSdk = 30
     targetSdk = 36
     // Bump every release. Google Play already has 13 (the Play build of v2.1), so releases continue monotonically.
-    versionCode = 42
-    versionName = "4.1.1"
+    versionCode = 43
+    versionName = "4.2"
     // Pure Kotlin/JVM app: no native libs, so the single APK runs on x86_64 and arm64-v8a.
   }
 
@@ -132,6 +132,10 @@ dependencies {
   implementation("dev.rikka.shizuku:provider:13.1.5")
   // One UI 9 in-app backdrop glass & progressive edge veils (compatible with compileSdk 36 / AGP 9.0.1).
   implementation("dev.chrisbanes.haze:haze:1.6.10")
+  // On-device neural vision models via Google Play Services LiteRT (auto-accelerated on Snapdragon NPU & MediaTek NeuroPilot APU).
+  implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+  implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

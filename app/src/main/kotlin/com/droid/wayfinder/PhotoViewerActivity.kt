@@ -100,6 +100,8 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.droid.wayfinder.data.DecodedPhoto
 import com.droid.wayfinder.data.FsPath
+import com.droid.wayfinder.data.NeuralPhotoEngine
+import com.droid.wayfinder.data.NeuralSceneAnalysis
 import com.droid.wayfinder.data.PhotoAdjustments
 import com.droid.wayfinder.data.PhotoEditorEngine
 import com.droid.wayfinder.data.PhotoExportFormat
@@ -315,6 +317,8 @@ private fun PhotoViewerContent(
     var adjustments by remember { mutableStateOf(PhotoAdjustments()) }
     var compareOriginal by remember { mutableStateOf(false) }
     var histogram by remember { mutableStateOf<RgbHistogram?>(null) }
+    var sceneAnalysis by remember { mutableStateOf<NeuralSceneAnalysis?>(null) }
+    var analyzingScene by remember { mutableStateOf(false) }
     var imageBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var exporting by remember { mutableStateOf(false) }
     var exportMenuOpen by remember { mutableStateOf(false) }
@@ -354,6 +358,8 @@ private fun PhotoViewerContent(
         adjustments = PhotoAdjustments()
         compareOriginal = false
         histogram = null
+        sceneAnalysis = null
+        analyzingScene = false
         toastMsg = null
         val result = withContext(Dispatchers.IO) {
             when {
@@ -376,6 +382,16 @@ private fun PhotoViewerContent(
                 loading = false
             },
         )
+    }
+
+    // Run on-device Snapdragon/MediaTek NPU Subject Segmentation & Face Detection when AI Studio opens
+    LaunchedEffect(decoded?.bitmap, showEditor, studioMode) {
+        val bmp = decoded?.bitmap ?: return@LaunchedEffect
+        if (showEditor && studioMode == StudioMode.Ai && sceneAnalysis == null && !analyzingScene) {
+            analyzingScene = true
+            sceneAnalysis = runCatching { NeuralPhotoEngine.analyzeScene(ctx, bmp) }.getOrNull()
+            analyzingScene = false
+        }
     }
 
     fun step(delta: Int) {
@@ -489,13 +505,14 @@ private fun PhotoViewerContent(
                         val bmp = decoded!!.bitmap
                         val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
                         val activeAdj = if (compareOriginal) PhotoAdjustments() else adjustments
-                        val gpuEffect = remember(activeAdj, imageBoxSize, isHdr) {
+                        val gpuEffect = remember(activeAdj, imageBoxSize, isHdr, sceneAnalysis) {
                             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                                 PhotoEditorEngine.createAgslRenderEffect(
                                     adj = activeAdj,
                                     widthPx = imageBoxSize.width.toFloat(),
                                     heightPx = imageBoxSize.height.toFloat(),
                                     isHdr = isHdr,
+                                    sceneAnalysis = sceneAnalysis,
                                 )?.asComposeRenderEffect()
                             } else null
                         }
@@ -556,6 +573,8 @@ private fun PhotoViewerContent(
                         onStudioModeChange = { studioMode = it },
                         adjustments = adjustments,
                         histogram = histogram,
+                        sceneAnalysis = sceneAnalysis,
+                        analyzingScene = analyzingScene,
                         isHdr = isHdr,
                         sidePanelMode = true,
                         compareOriginal = compareOriginal,
@@ -612,6 +631,8 @@ private fun PhotoViewerContent(
                             onStudioModeChange = { studioMode = it },
                             adjustments = adjustments,
                             histogram = histogram,
+                            sceneAnalysis = sceneAnalysis,
+                            analyzingScene = analyzingScene,
                             isHdr = isHdr,
                             sidePanelMode = false,
                             compareOriginal = compareOriginal,

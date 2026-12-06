@@ -55,6 +55,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droid.wayfinder.data.NeuralPhotoEngine
+import com.droid.wayfinder.data.NeuralSceneAnalysis
 import com.droid.wayfinder.data.NeuralStylePreset
 import com.droid.wayfinder.data.PhotoAdjustments
 import com.droid.wayfinder.data.PhotoEditorEngine
@@ -163,6 +165,8 @@ fun PhotoEditorStudioPanel(
     onStudioModeChange: (StudioMode) -> Unit,
     adjustments: PhotoAdjustments,
     histogram: RgbHistogram?,
+    sceneAnalysis: NeuralSceneAnalysis? = null,
+    analyzingScene: Boolean = false,
     isHdr: Boolean,
     sidePanelMode: Boolean,
     compareOriginal: Boolean,
@@ -233,6 +237,27 @@ fun PhotoEditorStudioPanel(
                     accent = Color(0xFF8C7BFF),
                     onClick = { performSliderTick(view, true); onStudioModeChange(StudioMode.Ai) },
                     modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Hardware NPU / Neural Analysis Status Banner in AI Studio mode
+            if (studioMode == StudioMode.Ai) {
+                val accelText = sceneAnalysis?.acceleratorLabel ?: remember { NeuralPhotoEngine.detectAcceleratorLabel() }
+                val statusText = when {
+                    analyzingScene -> "$accelText · Analyzing subject & faces…"
+                    sceneAnalysis != null -> buildString {
+                        append(accelText)
+                        if (sceneAnalysis.hasSubjectMask) append(" · Subject mask")
+                        if (sceneAnalysis.faceCount > 0) append(" · ${sceneAnalysis.faceCount} face(s)")
+                    }
+                    else -> "$accelText · Ready"
+                }
+                Text(
+                    text = statusText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFB5A6FF),
+                    maxLines = 1,
                 )
             }
 

@@ -26,6 +26,8 @@
     <queries>
         <package android:name="com.google.android.apps.docs" />
         <package android:name="com.google.ambient.streaming" />
+        <package android:name="com.deangelis.betterecosystemservices" />
+        <package android:name="com.deangelis.betterecosystemservices.plugin.storage" />
         <package android:name="com.android.mtp" />
         <package android:name="com.google.android.documentsui" />
         <package android:name="com.android.documentsui" />

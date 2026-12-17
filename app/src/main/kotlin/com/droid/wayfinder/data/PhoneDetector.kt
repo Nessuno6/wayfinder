@@ -24,16 +24,28 @@ object PhoneDetector {
     /** System DocumentsProvider authority for wireless Cross-Device / Exo phone file access on Googlebooks. */
     const val QUICK_ACCESS_AUTHORITY = "com.google.ambient.streaming.multidevicesync.quickaccess"
 
+    /** Better Ecosystem Services Storage plugin DocumentsProvider authority (AES-256-GCM LAN file access). */
+    const val BES_STORAGE_AUTHORITY = "com.deangelis.betterecosystemservices.documents"
+
     /** System DocumentsProvider authority for wired USB MTP file transfer. */
     const val MTP_AUTHORITY = "com.android.mtp.documents"
 
-    val PHONE_AUTHORITIES = setOf(QUICK_ACCESS_AUTHORITY, MTP_AUTHORITY)
+    val PHONE_AUTHORITIES = setOf(BES_STORAGE_AUTHORITY, QUICK_ACCESS_AUTHORITY, MTP_AUTHORITY)
 
     fun isPhoneAuthority(authority: String?): Boolean {
         if (authority.isNullOrBlank()) return false
         val clean = authority.substringAfter('@').lowercase()
-        return clean in PHONE_AUTHORITIES || clean.contains("quickaccess") || clean.contains("mtp.documents")
+        return clean in PHONE_AUTHORITIES ||
+            clean.contains("betterecosystemservices.documents") ||
+            clean.contains("quickaccess") ||
+            clean.contains("mtp.documents")
     }
+
+    /** True when Better Ecosystem Services and its Storage plugin are installed. */
+    fun isBesStorageProviderAvailable(context: Context): Boolean = runCatching {
+        context.packageManager.resolveContentProvider(BES_STORAGE_AUTHORITY, 0) != null &&
+            context.packageManager.getPackageInfo("com.deangelis.betterecosystemservices.plugin.storage", 0) != null
+    }.getOrDefault(false)
 
     /**
      * True when Googlebook Cross-Device Quick Access (`com.google.ambient.streaming.multidevicesync.quickaccess`)
@@ -137,7 +149,7 @@ object PhoneDetector {
         runCatching {
             val roots = SystemDocumentsBridge.discoverRoots(context)
             val phoneRoot = roots.firstOrNull { r ->
-                r.authority == QUICK_ACCESS_AUTHORITY || r.authority == MTP_AUTHORITY
+                r.authority == BES_STORAGE_AUTHORITY || r.authority == QUICK_ACCESS_AUTHORITY || r.authority == MTP_AUTHORITY
             } ?: roots.firstOrNull { r ->
                 isPhoneAuthority(r.authority) || (r.authority != GoogleDriveManager.DOCS_AUTHORITY && isPhoneMount(r.title))
             }

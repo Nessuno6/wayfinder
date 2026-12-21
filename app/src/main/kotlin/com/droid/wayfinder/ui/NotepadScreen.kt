@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,10 +20,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -214,7 +220,8 @@ fun NotepadScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(oneUi.background),
+            .background(oneUi.background)
+            .imePadding(),
     ) {
         val isTablet = maxWidth >= 600.dp
         val showSidebar = isTablet && sidebarOpen
@@ -777,16 +784,37 @@ fun NotepadScreen(
                         if (effectiveMode == NotepadViewMode.Edit || effectiveMode == NotepadViewMode.Split) {
                             val vScroll = rememberScrollState()
                             val hScroll = rememberScrollState()
+                            val editorFocusRequester = remember { FocusRequester() }
+                            val keyboardController = LocalSoftwareKeyboardController.current
+                            val tapInteraction = remember { MutableInteractionSource() }
                             val fontSizeSp = (14f * zoomScale).sp
                             val lineHeightSp = (21f * zoomScale).sp
                             val editorFont = if (activeTab.isMarkdown) FontFamily.Default else FontFamily.Monospace
+
+                            LaunchedEffect(activeTab.id) {
+                                if (!activeTab.readOnly && activeTab.text.isEmpty()) {
+                                    runCatching {
+                                        editorFocusRequester.requestFocus()
+                                        keyboardController?.show()
+                                    }
+                                }
+                            }
 
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .clickable(
+                                        interactionSource = tapInteraction,
+                                        indication = null,
+                                    ) {
+                                        runCatching {
+                                            editorFocusRequester.requestFocus()
+                                            keyboardController?.show()
+                                        }
+                                    }
                                     .verticalScroll(vScroll)
-                                    .padding(vertical = 12.dp),
+                                    .padding(top = 12.dp, bottom = 72.dp),
                             ) {
                                 if (showLineNumbers) {
                                     val gutterText = remember(stats.lineCount) {
@@ -825,6 +853,7 @@ fun NotepadScreen(
                                             onUpdateTabText(activeTab.id, next.text, true)
                                         }
                                     },
+                                    enabled = !activeTab.readOnly,
                                     readOnly = activeTab.readOnly,
                                     visualTransformation = syntaxVisual,
                                     textStyle = TextStyle(
@@ -834,8 +863,26 @@ fun NotepadScreen(
                                         color = oneUi.onSurface,
                                     ),
                                     cursorBrush = SolidColor(cs.primary),
+                                    decorationBox = { innerTextField ->
+                                        Box(Modifier.fillMaxWidth()) {
+                                            if (tfv.text.isEmpty()) {
+                                                Text(
+                                                    text = if (activeTab.readOnly) "Read-only file" else "Start typing…",
+                                                    style = TextStyle(
+                                                        fontFamily = editorFont,
+                                                        fontSize = fontSizeSp,
+                                                        lineHeight = lineHeightSp,
+                                                        color = oneUi.onSurfaceVariant.copy(alpha = 0.55f),
+                                                    ),
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 480.dp)
+                                        .focusRequester(editorFocusRequester)
                                         .then(if (!wordWrap) Modifier.horizontalScroll(hScroll) else Modifier)
                                         .padding(horizontal = if (showLineNumbers) 8.dp else 18.dp),
                                 )

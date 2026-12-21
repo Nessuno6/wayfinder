@@ -15,8 +15,8 @@ android {
     minSdk = 30
     targetSdk = 36
     // Bump every release. Google Play already has 13 (the Play build of v2.1), so releases continue monotonically.
-    versionCode = 62
-    versionName = "5.5.2"
+    versionCode = 63
+    versionName = "5.5.3"
     // Target 64-bit ARM devices (Android 11+ / minSdk 30) to avoid shipping unused x86/x86_64/32-bit TFLite native libs (~22 MB saved).
     ndk {
       abiFilters += listOf("arm64-v8a")

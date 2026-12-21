@@ -234,6 +234,7 @@ fun PluginsSettingsSection(vm: BrowserViewModel, s: AppState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PluginRow(
     vm: BrowserViewModel,
@@ -286,12 +287,18 @@ private fun PluginRow(
                     tint = if (enabled) cs.primary else oneUi.onSurfaceVariant,
                 )
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(plugin.name, style = OneUi.type.listPrimary, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = plugin.name,
+                        style = OneUi.type.listPrimary,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                    )
                     Box(
                         modifier = Modifier
                             .clip(OneUiShapes.Capsule)
@@ -302,6 +309,8 @@ private fun PluginRow(
                             text = "v${plugin.version}",
                             style = OneUi.type.caption,
                             color = oneUi.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     if (updateEntry?.updateAvailable == true) {
@@ -316,6 +325,8 @@ private fun PluginRow(
                                 style = OneUi.type.caption,
                                 color = cs.primary,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

@@ -130,14 +130,14 @@ fun PreviewPane(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
                     if (siDesc != null && siDesc.people.isNotEmpty()) {
                         Fact("People", siDesc.people.joinToString(", "))
                     }
-                    if (siDesc != null && siDesc.bodyText.isNotBlank()) {
+                    if (s.developerMode && siDesc != null && siDesc.bodyText.isNotBlank()) {
                         Fact("Indexed text", siDesc.bodyText.take(360))
                     }
                     if (!e.isDir) Fact("Size", formatSize(e.size))
                     Fact("Modified", formatDateFull(e.modified))
                     Fact("Location", s.displayPath(FsPath.parent(e.path) ?: e.path, " / "))
                     val inTrash = vm.isInTrash(e.path) || vm.isInTrash(tab.path)
-                    if (FsPath.isLocalFile(e.path)) PosixFact(e)
+                    if (s.developerMode && FsPath.isLocalFile(e.path)) PosixFact(e)
                     if (!e.isServer && !e.isShare && !inTrash) MarksEditor(vm, s, e)
                     val btnPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                     val btnMod = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).focusRing(RoundedCornerShape(20.dp))

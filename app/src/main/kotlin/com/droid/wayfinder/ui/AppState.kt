@@ -326,6 +326,8 @@ data class AppState(
     val systemIntelligenceTotalItems: Int = 0,
     /** Samsung My Files–style file descriptions keyed by normalized absolute local file path. */
     val systemIntelligenceDescriptions: Map<String, com.droid.wayfinder.data.IndexedFileDescription> = emptyMap(),
+    /** When false (default), hides verbose technical metadata and developer tools for a cleaner UX. */
+    val developerMode: Boolean = false,
 ) {
     /** Tabs currently rendered in the tab strip (excludes [detachedTabId] while torn off mid-drag). */
     val visibleTabs: List<TabState>

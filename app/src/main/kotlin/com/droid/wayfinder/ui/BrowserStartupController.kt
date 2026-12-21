@@ -164,6 +164,7 @@ internal class BrowserStartupController(private val vm: BrowserViewModel) {
             photoViewerPluginEnabled = settings.photoViewerPluginEnabled,
             videoPlayerPluginEnabled = settings.videoPlayerPluginEnabled,
             handoffEnabled = settings.handoffEnabled,
+            developerMode = settings.developerMode,
         )
         com.droid.wayfinder.NotepadPluginAlias.sync(vm.app, settings.notepadPluginEnabled)
         com.droid.wayfinder.PhotoPluginAlias.sync(vm.app, settings.photoViewerPluginEnabled)

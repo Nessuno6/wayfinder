@@ -90,16 +90,16 @@ fun SoftwareUpdateCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Wayfinder & Plugins", style = OneUi.type.listPrimary, fontWeight = FontWeight.SemiBold)
                     val summary = when {
-                        s.checkingUpdates -> "Checking GitHub Releases…"
+                        s.checkingUpdates -> "Checking…"
                         s.updateError != null -> "Check failed: ${s.updateError}"
-                        report == null -> "Installed v$installedVer · Tap to check for updates"
+                        report == null -> "Version $installedVer"
                         report.appUpdateAvailable && report.externalUpdatesAvailable > 0 ->
-                            "Wayfinder v${report.appLatestVersion} + ${report.externalUpdatesAvailable} external plugin update(s)"
+                            "v${report.appLatestVersion} + ${report.externalUpdatesAvailable} plugin update(s)"
                         report.appUpdateAvailable ->
-                            "Wayfinder v${report.appLatestVersion} available (includes built-in plugins)"
+                            "Version ${report.appLatestVersion} available"
                         report.externalUpdatesAvailable > 0 ->
-                            "${report.externalUpdatesAvailable} external plugin update(s) available"
-                        else -> "All up to date (v${report.appInstalledVersion}) · Checked ${formatDate(report.checkedAtMs)}"
+                            "${report.externalUpdatesAvailable} plugin update(s) available"
+                        else -> "Up to date (v${report.appInstalledVersion})"
                     }
                     Text(
                         text = summary,
@@ -209,7 +209,14 @@ private fun UpdateStatusRow(
 fun PluginsSettingsSection(vm: BrowserViewModel, s: AppState) {
     val ctx = LocalContext.current
     val oneUi = OneUi.colors
-    val plugins = remember(ctx) { WayfinderPluginRegistry.listPlugins(ctx) }
+    val allPlugins = remember(ctx) { WayfinderPluginRegistry.listPlugins(ctx) }
+    val plugins = remember(allPlugins, s.developerMode) {
+        if (s.developerMode) allPlugins
+        else allPlugins.filter {
+            it.id != WayfinderPluginRegistry.ID_TERMINAL &&
+                it.id != WayfinderPluginRegistry.ID_PRIVILEGED
+        }
+    }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // 1. Unified Update Checker for Main App + Plugins
@@ -303,19 +310,21 @@ private fun PluginRow(
                         fontWeight = FontWeight.Medium,
                         maxLines = 2,
                     )
-                    Box(
-                        modifier = Modifier
-                            .clip(OneUiShapes.Capsule)
-                            .background(oneUi.surfaceContainer)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "v${plugin.version}",
-                            style = OneUi.type.caption,
-                            color = oneUi.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                    if (s.developerMode || plugin.kind == PluginKind.External) {
+                        Box(
+                            modifier = Modifier
+                                .clip(OneUiShapes.Capsule)
+                                .background(oneUi.surfaceContainer)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "v${plugin.version}",
+                                style = OneUi.type.caption,
+                                color = oneUi.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                     if (updateEntry?.updateAvailable == true) {
                         Box(
@@ -335,8 +344,17 @@ private fun PluginRow(
                         }
                     }
                 }
+                val conciseDescription = when (plugin.id) {
+                    WayfinderPluginRegistry.ID_NOTEPAD -> "Notes, text & Markdown editor"
+                    WayfinderPluginRegistry.ID_PHOTO_VIEWER -> "Photo & RAW editor"
+                    WayfinderPluginRegistry.ID_VIDEO_PLAYER -> "Built-in video player"
+                    WayfinderPluginRegistry.ID_STORAGE_ANALYZER -> "Disk usage & large files"
+                    WayfinderPluginRegistry.ID_TERMINAL -> "Local & SSH terminal"
+                    WayfinderPluginRegistry.ID_PRIVILEGED -> "Shizuku & Root access"
+                    else -> plugin.description
+                }
                 Text(
-                    text = plugin.description,
+                    text = if (s.developerMode) plugin.description else conciseDescription,
                     style = OneUi.type.listSecondary,
                     color = oneUi.onSurfaceVariant,
                 )

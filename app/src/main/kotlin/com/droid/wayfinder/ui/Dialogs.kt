@@ -711,7 +711,13 @@ private fun PropertiesDialog(d: Dialog.Properties, s: AppState, onDismiss: () ->
                             Row2(stringResource(R.string.properties_kind_label), e[0].typeLabel)
                             Row2(stringResource(R.string.properties_modified_label), formatDateFull(e[0].modified))
                         }
-                        Row2(stringResource(R.string.properties_size_label), d.bytes?.let { "${formatSize(it)} (${icuStringResource(R.string.byte_count_plural, it)})" } ?: stringResource(R.string.properties_calculating))
+                        Row2(
+                            stringResource(R.string.properties_size_label),
+                            d.bytes?.let {
+                                if (s.developerMode) "${formatSize(it)} (${icuStringResource(R.string.byte_count_plural, it)})"
+                                else formatSize(it)
+                            } ?: stringResource(R.string.properties_calculating),
+                        )
                         d.items?.let { if (e.size > 1 || e[0].isDir) Row2(stringResource(R.string.properties_files_label), formatLocalizedNumber(it.toLong())) }
                         if (e.size > 1) Row2(
                             stringResource(R.string.properties_contains_label),
@@ -725,9 +731,13 @@ private fun PropertiesDialog(d: Dialog.Properties, s: AppState, onDismiss: () ->
                             Row2(stringResource(R.string.properties_volume_label), stringResource(R.string.properties_volume_free_of_total, formatSize(sp.free), formatSize(sp.total)))
                         }
                         if (e.size == 1) {
-                            val shownPath = if (FsPath.isDoc(e[0].path) || FsPath.isPhone(e[0].path)) s.displayPath(e[0].path, "/") else e[0].path
+                            val shownPath = if (!s.developerMode || FsPath.isDoc(e[0].path) || FsPath.isPhone(e[0].path)) {
+                                s.displayPath(e[0].path, "/")
+                            } else {
+                                e[0].path
+                            }
                             val pathLabel = stringResource(R.string.properties_path_label)
-                            Row2(pathLabel, shownPath, mono = true) { onCopy(shownPath, pathLabel) }
+                            Row2(pathLabel, shownPath, mono = s.developerMode) { onCopy(shownPath, pathLabel) }
                             s.systemIntelligenceDescriptions[e[0].path]?.let { siDesc ->
                                 PropertiesSectionHeader("System Intelligence")
                                 Row2("Description", siDesc.summary) { onCopy(siDesc.summary, "Description") }
@@ -735,18 +745,20 @@ private fun PropertiesDialog(d: Dialog.Properties, s: AppState, onDismiss: () ->
                                     val peopleText = siDesc.people.joinToString(", ")
                                     Row2("People", peopleText) { onCopy(peopleText, "People") }
                                 }
-                                if (siDesc.bodyText.isNotBlank()) {
+                                if (s.developerMode && siDesc.bodyText.isNotBlank()) {
                                     val snippet = siDesc.bodyText.take(500)
                                     Row2("Indexed text", snippet) { onCopy(snippet, "Indexed text") }
                                 }
                             }
                         }
-                        d.posix?.let { p ->
-                            PropertiesSectionHeader(stringResource(R.string.properties_posix_section))
-                            Row2(stringResource(R.string.properties_permissions_label), "${FileInfo.posixString(p.mode)}  (${FileInfo.octal(p.mode)})", mono = true)
-                            Row2(stringResource(R.string.properties_inode_label), p.inode.toString(), mono = true)
-                            Row2(stringResource(R.string.properties_links_label), p.links.toString(), mono = true)
-                            Row2(stringResource(R.string.properties_owner_label), "uid ${p.uid}  •  gid ${p.gid}", mono = true)
+                        if (s.developerMode) {
+                            d.posix?.let { p ->
+                                PropertiesSectionHeader(stringResource(R.string.properties_posix_section))
+                                Row2(stringResource(R.string.properties_permissions_label), "${FileInfo.posixString(p.mode)}  (${FileInfo.octal(p.mode)})", mono = true)
+                                Row2(stringResource(R.string.properties_inode_label), p.inode.toString(), mono = true)
+                                Row2(stringResource(R.string.properties_links_label), p.links.toString(), mono = true)
+                                Row2(stringResource(R.string.properties_owner_label), "uid ${p.uid}  •  gid ${p.gid}", mono = true)
+                            }
                         }
                         if (d.mediaLoading || d.mediaInfo != null || d.mediaError != null) {
                             MediaPropertiesSection(d.mediaInfo, d.mediaLoading, d.mediaError, onCopy)
@@ -757,7 +769,7 @@ private fun PropertiesDialog(d: Dialog.Properties, s: AppState, onDismiss: () ->
                         if (d.apkLoading || d.apkInfo != null || d.apkError != null) {
                             ApkPropertiesSection(d.apkInfo, d.apkLoading, d.apkError, onCopy)
                         }
-                        if (d.checksums != null || d.hashProgress != null) {
+                        if (s.developerMode && (d.checksums != null || d.hashProgress != null)) {
                             PropertiesSectionHeader(stringResource(R.string.properties_checksums_section))
                             d.hashProgress?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             d.checksums?.let { c ->

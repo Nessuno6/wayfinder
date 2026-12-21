@@ -177,7 +177,10 @@ fun SettingsDialog(
                                 color = cs.onSurface,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
-                            SettingsSection.entries.forEach { section ->
+                            val visibleSections = remember(s.developerMode) {
+                                SettingsSection.entries.filter { s.developerMode || it != SettingsSection.PowerTools }
+                            }
+                            visibleSections.forEach { section ->
                                 val selected = section == activeSection
                                 val itemShape = RoundedCornerShape(16.dp)
                                 Row(
@@ -285,7 +288,10 @@ fun SettingsDialog(
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            SettingsSection.entries.forEach { section ->
+                            val visibleSections = remember(s.developerMode) {
+                                SettingsSection.entries.filter { s.developerMode || it != SettingsSection.PowerTools }
+                            }
+                            visibleSections.forEach { section ->
                                 FilterChip(
                                     selected = section == activeSection,
                                     onClick = { vm.updateSettingsSection(section) },
@@ -429,25 +435,28 @@ private fun IntegrationsSettingsContent(vm: BrowserViewModel, s: AppState) {
     val vis = s.sidebarVisibility
     val btnMod = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
 
-    Text(
-        text = "Choose which cloud accounts, devices, and sections appear in the sidebar. Hiding a section keeps saved sign-ins and mounts intact.",
-        style = MaterialTheme.typography.bodySmall,
-        color = cs.onSurfaceVariant,
-    )
+    if (s.developerMode) {
+        Text(
+            text = "Choose which cloud accounts, devices, and sections appear in the sidebar. Hiding a section keeps saved sign-ins and mounts intact.",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+    }
 
     // 0. System Intelligence (File Descriptions & Semantic Search)
     SettingsCard(
         title = "System Intelligence",
         subtitle = when {
-            !s.systemIntelligenceInstalled ->
-                "Companion app not installed · Install System Intelligence for file descriptions and semantic search"
-            !s.systemIntelligencePermissionGranted ->
-                "Permission needed to read indexed file descriptions from System Intelligence"
-            s.systemIntelligenceAccessLocked ->
-                "Permission granted · Approve Wayfinder inside System Intelligence to enable file descriptions"
+            !s.systemIntelligenceInstalled -> "Not installed"
+            !s.systemIntelligencePermissionGranted -> "Permission needed for file descriptions"
+            s.systemIntelligenceAccessLocked -> "Approve Wayfinder in System Intelligence"
             else -> {
                 val descCount = s.systemIntelligenceDescriptions.size
-                "Connected · $descCount file descriptions loaded (${s.systemIntelligenceTotalItems} indexed items)"
+                if (s.developerMode) {
+                    "Connected · $descCount file descriptions loaded (${s.systemIntelligenceTotalItems} indexed items)"
+                } else {
+                    "Connected · $descCount descriptions"
+                }
             }
         },
     ) {
@@ -629,9 +638,9 @@ private fun IntegrationsSettingsContent(vm: BrowserViewModel, s: AppState) {
             else -> "$count saved servers"
         }
         val netSub = if (vis.networkAndCloud) {
-            "SMB, WebDAV, FTP & SAF mounts · $serverCountText"
+            if (s.developerMode) "SMB, WebDAV, FTP & SAF mounts · $serverCountText" else serverCountText
         } else {
-            "Hidden · Background LAN discovery paused ($serverCountText)"
+            if (s.developerMode) "Hidden · Background LAN discovery paused ($serverCountText)" else "Hidden"
         }
         SettingsToggleRow(
             title = stringResource(R.string.network_and_cloud_section),
@@ -672,21 +681,23 @@ private fun IntegrationsSettingsContent(vm: BrowserViewModel, s: AppState) {
         )
     }
 
-    // 6. Linux files (Beta)
-    SettingsCard {
-        val linuxSub = when {
-            s.linuxRootPath != null -> "Mounted (${s.linuxRootPath})"
-            s.linuxProviderAuthority != null -> "Linux development environment available"
-            else -> "Android Linux development environment"
+    // 6. Linux files (Beta) — shown in Developer mode or when already mounted
+    if (s.developerMode || s.linuxRootPath != null) {
+        SettingsCard {
+            val linuxSub = when {
+                s.linuxRootPath != null -> if (s.developerMode) "Mounted (${s.linuxRootPath})" else "Mounted"
+                s.linuxProviderAuthority != null -> "Available"
+                else -> "Linux development environment"
+            }
+            SettingsToggleRow(
+                title = "Linux files",
+                subtitle = linuxSub,
+                badge = if (s.developerMode) stringResource(R.string.badge_beta) else null,
+                checked = vis.linuxFiles,
+                leading = { Icon(Icons.Outlined.Dns, null, Modifier.size(22.dp), tint = cs.onSurfaceVariant) },
+                onCheckedChange = { vm.setSidebarModuleVisible(SidebarModule.LinuxFiles, it) },
+            )
         }
-        SettingsToggleRow(
-            title = "Linux files",
-            subtitle = linuxSub,
-            badge = stringResource(R.string.badge_beta),
-            checked = vis.linuxFiles,
-            leading = { Icon(Icons.Outlined.Dns, null, Modifier.size(22.dp), tint = cs.onSurfaceVariant) },
-            onCheckedChange = { vm.setSidebarModuleVisible(SidebarModule.LinuxFiles, it) },
-        )
     }
 
     // 7. Color tags
@@ -917,23 +928,36 @@ private fun SystemAndAboutSettingsContent(vm: BrowserViewModel, s: AppState) {
 
     SettingsCard(title = "System & prompts") {
         SettingsToggleRow(
-            title = "Cross-device Handoff",
-            subtitle = if (com.droid.wayfinder.data.WayfinderHandoff.isSupportedOnDevice) {
-                "Continue your open folder, search, Notepad draft, or photo on nearby Android 17 devices"
-            } else {
-                "Requires Android 17 (API 37) to continue activities across nearby devices"
-            },
-            badge = if (com.droid.wayfinder.data.WayfinderHandoff.isSupportedOnDevice) "Android 17" else null,
-            checked = s.handoffEnabled,
-            onCheckedChange = { vm.setHandoffEnabled(it) },
+            title = "Developer mode",
+            subtitle = "Show technical details, POSIX permissions, checksums, and power tools",
+            checked = s.developerMode,
+            onCheckedChange = { vm.setDeveloperMode(it) },
         )
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
         SettingsToggleRow(
-            title = "Show folder-picker mount tip",
-            subtitle = "Display setup guidance before opening Android's folder picker for cloud or external storage",
-            checked = s.showSafMountTip,
-            onCheckedChange = { vm.setShowSafMountTip(it) },
+            title = "Cross-device Handoff",
+            subtitle = if (s.developerMode) {
+                if (com.droid.wayfinder.data.WayfinderHandoff.isSupportedOnDevice) {
+                    "Continue your open folder, search, Notepad draft, or photo on nearby Android 17 devices"
+                } else {
+                    "Requires Android 17 (API 37) to continue activities across nearby devices"
+                }
+            } else {
+                "Continue on nearby devices"
+            },
+            badge = if (s.developerMode && com.droid.wayfinder.data.WayfinderHandoff.isSupportedOnDevice) "Android 17" else null,
+            checked = s.handoffEnabled,
+            onCheckedChange = { vm.setHandoffEnabled(it) },
         )
+        if (s.developerMode) {
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+            SettingsToggleRow(
+                title = "Show folder-picker mount tip",
+                subtitle = "Display setup guidance before opening Android's folder picker for cloud or external storage",
+                checked = s.showSafMountTip,
+                onCheckedChange = { vm.setShowSafMountTip(it) },
+            )
+        }
         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -462,6 +462,7 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     fun setPhotoViewerPluginEnabled(enabled: Boolean) = toolsCtl.setPhotoViewerPluginEnabled(enabled)
     fun setVideoPlayerPluginEnabled(enabled: Boolean) = toolsCtl.setVideoPlayerPluginEnabled(enabled)
     fun setHandoffEnabled(enabled: Boolean) = toolsCtl.setHandoffEnabled(enabled)
+    fun setDeveloperMode(enabled: Boolean) = toolsCtl.setDeveloperMode(enabled)
     fun openPhotoViewer(path: String) = toolsCtl.openPhotoViewer(path)
     fun openVideoPlayer(path: String) = toolsCtl.openVideoPlayer(path)
     suspend fun loadFileText(path: String): Result<String> = toolsCtl.loadFileText(path)

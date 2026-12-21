@@ -240,6 +240,11 @@ class Settings(context: Context) {
     var promptedSystemIntelligencePermission: Boolean
         get() = p.getBoolean("promptedSystemIntelligencePermission", false)
         set(v) = p.edit().putBoolean("promptedSystemIntelligencePermission", v).apply()
+
+    /** Whether Developer Mode is enabled to show verbose technical info, POSIX metadata, checksums, and power tools. */
+    var developerMode: Boolean
+        get() = p.getBoolean("developerMode", false)
+        set(v) = p.edit().putBoolean("developerMode", v).apply()
 }
 
 fun normalizeColumnOrder(order: List<SortKey>): List<SortKey> {

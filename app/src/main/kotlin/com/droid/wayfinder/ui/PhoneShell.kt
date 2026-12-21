@@ -922,7 +922,7 @@ private fun PhoneBrowseHubScreen(
                         PhoneLocationRow(
                             iconRes = if (root.removable) OneUiIcons.SdCard else OneUiIcons.Mobile,
                             label = root.label,
-                            subtitle = root.subtitle ?: root.path,
+                            subtitle = if (s.developerMode) (root.subtitle ?: root.path) else (root.subtitle ?: if (root.removable) "External storage" else "Device storage"),
                             onClick = { onOpenPath(root.path) },
                         )
                     }
@@ -947,21 +947,21 @@ private fun PhoneBrowseHubScreen(
                     PhoneLocationRow(
                         iconRes = OneUiIcons.Network,
                         label = "Network & Servers",
-                        subtitle = "SMB, SFTP, WebDAV, FTP",
+                        subtitle = if (s.developerMode) "SMB, SFTP, WebDAV, FTP" else "Shared folders",
                         onClick = { onOpenPath(FsPath.SMB_ROOT) },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
                     PhoneLocationRow(
                         iconRes = OneUiIcons.Add,
                         label = "Connect to Server…",
-                        subtitle = "Add SMB, SFTP, WebDAV, or FTP mount",
+                        subtitle = if (s.developerMode) "Add SMB, SFTP, WebDAV, or FTP mount" else "Add a network drive",
                         onClick = { vm.showConnectDialog() },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
                     PhoneLocationRow(
                         iconRes = OneUiIcons.Cloud,
                         label = "Mount Cloud / SAF…",
-                        subtitle = "Google Drive, OneDrive, Dropbox, or system provider",
+                        subtitle = if (s.developerMode) "Google Drive, OneDrive, Dropbox, or system provider" else "Cloud storage",
                         onClick = { vm.requestMountSaf() },
                     )
                 }
@@ -1049,28 +1049,28 @@ private fun PhoneToolsScreen(
                     PhoneLocationRow(
                         iconRes = OneUiIcons.Document,
                         label = "Wayfinder Notepad",
-                        subtitle = "Multi-tab TXT, Markdown & Code editor",
+                        subtitle = if (s.developerMode) "Multi-tab TXT, Markdown & Code editor" else "Notes & text",
                         onClick = { vm.launchNotepad(null) },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
                     PhoneLocationRow(
                         iconRes = OneUiIcons.Storage,
                         label = "Storage Analyzer",
-                        subtitle = "Inspect disk usage, top folders & largest files",
+                        subtitle = if (s.developerMode) "Inspect disk usage, top folders & largest files" else "Disk usage",
                         onClick = { vm.openStorageAnalyzer() },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
                     PhoneLocationRow(
                         iconRes = OneUiIcons.Refresh,
                         label = "Folder Sync & Backup",
-                        subtitle = "One-Way Backup, Mirror & Two-Way Sync",
+                        subtitle = if (s.developerMode) "One-Way Backup, Mirror & Two-Way Sync" else "Sync folders",
                         onClick = { vm.openFolderSync() },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)
                     PhoneLocationRow(
                         iconRes = OneUiIcons.Connections,
                         label = "Connect to Server",
-                        subtitle = "Mount SMB, SFTP, WebDAV, or FTP",
+                        subtitle = if (s.developerMode) "Mount SMB, SFTP, WebDAV, or FTP" else "Network servers",
                         onClick = { vm.showConnectDialog() },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = oneUi.divider)

@@ -153,6 +153,11 @@ internal class BrowserToolsController(private val vm: BrowserViewModel) {
         vm._state.update { it.copy(handoffEnabled = enabled) }
     }
 
+    fun setDeveloperMode(enabled: Boolean) {
+        vm.settings.developerMode = enabled
+        vm._state.update { it.copy(developerMode = enabled) }
+    }
+
     fun openPhotoViewer(path: String) {
         val useFreeform = vm._state.value.freeformQuickLookByDefault
         com.droid.wayfinder.PhotoViewerActivity.launch(vm.app, path = path, freeform = useFreeform)

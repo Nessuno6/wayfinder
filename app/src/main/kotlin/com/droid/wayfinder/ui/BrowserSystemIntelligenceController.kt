@@ -119,4 +119,23 @@ internal class BrowserSystemIntelligenceController(private val vm: BrowserViewMo
             }
         }
     }
+
+    /**
+     * Requests a single file's description on-demand via System Intelligence's `/describe`
+     * ContentProvider endpoint (useful for older files not in the initial recent batch).
+     */
+    fun ensureFileDescription(path: String) {
+        val st = vm._state.value
+        if (!st.systemIntelligencePermissionGranted || st.systemIntelligenceAccessLocked) return
+        if (path in st.systemIntelligenceDescriptions) return
+        vm.viewModelScope.launch {
+            val desc = withContext(Dispatchers.IO) {
+                SystemIntelligenceBridge.describeFile(vm.app, path, vm.primary, preferAi = true)
+            } ?: return@launch
+            vm._state.update { cur ->
+                if (path in cur.systemIntelligenceDescriptions) cur
+                else cur.copy(systemIntelligenceDescriptions = cur.systemIntelligenceDescriptions + (path to desc))
+            }
+        }
+    }
 }

@@ -280,6 +280,7 @@ internal class BrowserArchiveAndInspectorController(private val vm: BrowserViewM
                 vm._state.update { s -> (s.dialog as? Dialog.Properties)?.takeIf { it.entries == entries }?.let { s.copy(dialog = f(it)) } ?: s }
             val single = entries.singleOrNull()
             if (single != null && FsPath.isLocalFile(single.path)) {
+                if (!single.isDir) vm.ensureSystemIntelligenceDescription(single.path)
                 val (posix, space) = withContext(Dispatchers.IO) { FileInfo.lstat(single.path) to FileInfo.space(single.path) }
                 patch { it.copy(posix = posix, space = space) }
             } else if (entries.all { FsPath.isLocalFile(it.path) }) {

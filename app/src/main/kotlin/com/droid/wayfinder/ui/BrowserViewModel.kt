@@ -393,6 +393,8 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     fun onSystemIntelligencePermissionResult(granted: Boolean) = systemIntelligenceCtl.onPermissionResult(granted)
     fun refreshSystemIntelligenceDescriptions(notifyIfLocked: Boolean = false) =
         systemIntelligenceCtl.refreshDescriptions(notifyIfLocked)
+    fun ensureSystemIntelligenceDescription(path: String) =
+        systemIntelligenceCtl.ensureFileDescription(path)
     fun openSystemIntelligenceApp() = systemIntelligenceCtl.openCompanionApp()
     fun onAddressInputChanged(input: String) = directoryIndexCtl.onAddressInputChanged(input)
     fun submitAddressInput(rawInput: String, suggestionPath: String?, userPickedSuggestion: Boolean) =

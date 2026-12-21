@@ -96,4 +96,15 @@ class SystemIntelligenceBridgeTest {
         )
         assertEquals("Movies · 01:42", desc)
     }
+
+    @Test
+    fun toRelativePath_stripsPrimaryRootForDescribeEndpoint() {
+        val rel = SystemIntelligenceBridge.toRelativePath(
+            absolutePath = "/storage/emulated/0/Documents/Taxes/2026_return.pdf",
+            primaryRoot = "/storage/emulated/0",
+        )
+        assertEquals("Documents/Taxes/2026_return.pdf", rel)
+        assertNull(SystemIntelligenceBridge.toRelativePath("/storage/emulated/0", "/storage/emulated/0"))
+        assertNull(SystemIntelligenceBridge.toRelativePath("/other/volume/file.pdf", "/storage/emulated/0"))
+    }
 }

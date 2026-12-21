@@ -117,6 +117,11 @@ fun PreviewPane(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
                 }
                 1 -> {
                     val e = sel[0]
+                    androidx.compose.runtime.LaunchedEffect(e.path, s.systemIntelligencePermissionGranted) {
+                        if (!e.isDir && FsPath.isLocalFile(e.path) && s.systemIntelligencePermissionGranted) {
+                            vm.ensureSystemIntelligenceDescription(e.path)
+                        }
+                    }
                     Preview(null, e.name, e.kind.label, e, vm)
                     val siDesc = s.systemIntelligenceDescriptions[e.path]
                     Fact("Type", e.typeLabel)

@@ -178,6 +178,59 @@ object SystemIntelligenceBridge {
         }
     }
 
+    /**
+     * Queries `content://com.nessuno6.systemintelligence.provider/describe?path=...&ai=true`
+     * to fetch (or generate on-device via System Intelligence's `FileDescriptionEngine`)
+     * the `short_description` for a single local file.
+     */
+    fun describeFile(
+        context: Context,
+        absolutePath: String,
+        primaryRoot: String,
+        preferAi: Boolean = true,
+    ): IndexedFileDescription? {
+        if (!isInstalled(context) || !hasPermission(context)) return null
+        val relPath = toRelativePath(absolutePath, primaryRoot) ?: return null
+        val uri = Uri.parse("content://$AUTHORITY/describe").buildUpon()
+            .appendQueryParameter("path", relPath)
+            .appendQueryParameter("ai", preferAi.toString())
+            .build()
+        return try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return null
+                val typeIdx = c.getColumnIndex("type")
+                val descIdx = c.getColumnIndex("short_description")
+                val tagsIdx = c.getColumnIndex("tags")
+                val pathIdx = c.getColumnIndex("path")
+                val desc = if (descIdx >= 0) c.getString(descIdx).orEmpty().trim() else ""
+                if (desc.isEmpty()) return null
+                val tags = if (tagsIdx >= 0) c.getString(tagsIdx).orEmpty() else ""
+                val type = if (typeIdx >= 0) c.getString(typeIdx).orEmpty().ifBlank { "FILE" } else "FILE"
+                val rawPath = if (pathIdx >= 0) c.getString(pathIdx).orEmpty().ifBlank { relPath } else relPath
+                val normAbs = FsPath.normalize(absolutePath.replace('\\', '/'))
+                IndexedFileDescription(
+                    path = normAbs,
+                    relativePath = rawPath.trimStart('/'),
+                    summary = desc,
+                    people = parsePeople(tags),
+                    tags = tags,
+                    itemType = type.uppercase(Locale.ROOT),
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Converts an absolute local path under [primaryRoot] to the relative path expected by `IndexedFilesProvider`. */
+    internal fun toRelativePath(absolutePath: String, primaryRoot: String): String? {
+        val normAbs = FsPath.normalize(absolutePath.replace('\\', '/'))
+        val normRoot = FsPath.normalize(primaryRoot.replace('\\', '/')).trimEnd('/')
+        if (normAbs.isEmpty() || !FsPath.isLocalFile(normAbs)) return null
+        if (normAbs == normRoot || !normAbs.startsWith("$normRoot/")) return null
+        return normAbs.removePrefix("$normRoot/").takeIf { it.isNotBlank() }
+    }
+
     private fun readDescriptionsFromCursor(
         cursor: android.database.Cursor,
         primaryRoot: String,
@@ -186,6 +239,7 @@ object SystemIntelligenceBridge {
         val typeIdx = cursor.getColumnIndex("type")
         val titleIdx = cursor.getColumnIndex("title")
         val subIdx = cursor.getColumnIndex("subtitle")
+        val shortDescIdx = cursor.getColumnIndex("short_description")
         val bodyIdx = cursor.getColumnIndex("body_text")
         val tagsIdx = cursor.getColumnIndex("tags")
         val pathIdx = cursor.getColumnIndex("path")
@@ -200,20 +254,23 @@ object SystemIntelligenceBridge {
             }
             val title = if (titleIdx >= 0) cursor.getString(titleIdx).orEmpty() else ""
             val rawSubtitle = if (subIdx >= 0) cursor.getString(subIdx).orEmpty() else ""
+            val providerShortDesc = if (shortDescIdx >= 0) cursor.getString(shortDescIdx).orEmpty().trim() else ""
             val bodyText = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty() else ""
             val tags = if (tagsIdx >= 0) cursor.getString(tagsIdx).orEmpty() else ""
             val rawPath = if (pathIdx >= 0) cursor.getString(pathIdx).orEmpty() else ""
 
             val absPath = resolveAbsolutePath(rawPath, primaryRoot) ?: continue
             val people = parsePeople(tags)
-            val summary = formatDescription(
-                itemType = type,
-                title = title,
-                rawSubtitle = rawSubtitle,
-                bodyText = bodyText,
-                tags = tags,
-                people = people,
-            )
+            val summary = providerShortDesc.ifBlank {
+                formatDescription(
+                    itemType = type,
+                    title = title,
+                    rawSubtitle = rawSubtitle,
+                    bodyText = bodyText,
+                    tags = tags,
+                    people = people,
+                )
+            }
             if (summary.isBlank()) continue
 
             out[absPath] = IndexedFileDescription(

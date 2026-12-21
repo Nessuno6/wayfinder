@@ -17,7 +17,10 @@ android {
     // Bump every release. Google Play already has 13 (the Play build of v2.1), so releases continue monotonically.
     versionCode = 62
     versionName = "5.5.2"
-    // Pure Kotlin/JVM app: no native libs, so the single APK runs on x86_64 and arm64-v8a.
+    // Target 64-bit ARM devices (Android 11+ / minSdk 30) to avoid shipping unused x86/x86_64/32-bit TFLite native libs (~22 MB saved).
+    ndk {
+      abiFilters += listOf("arm64-v8a")
+    }
   }
 
   androidResources {
@@ -80,6 +83,14 @@ android {
     }
   }
   packaging {
+    jniLibs {
+      // Compress native .so libraries (TFLite / GPU delegate) inside the APK (~4 MB saved).
+      useLegacyPackaging = true
+    }
+    dex {
+      // Compress DEX bytecode inside the APK.
+      useLegacyPackaging = true
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,INDEX.LIST,LICENSE*,NOTICE*}"
       excludes += "META-INF/versions/**"

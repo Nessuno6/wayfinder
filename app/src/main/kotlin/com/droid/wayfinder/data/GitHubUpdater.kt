@@ -33,6 +33,8 @@ data class GitHubReleaseInfo(
 object GitHubUpdater {
     const val REPO = "Nessuno6/wayfinder"
     private const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val LATEST_WEB = "https://github.com/$REPO/releases/latest"
+    private val APK_HREF_REGEX = Regex("""href="(/${Regex.escape(REPO)}/releases/download/[^"]+\.apk)"""", RegexOption.IGNORE_CASE)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -77,7 +79,56 @@ object GitHubUpdater {
         )
     }
 
+    private fun fetchLatestViaWebFallback(installedVer: String): GitHubReleaseInfo {
+        val req = Request.Builder()
+            .url(LATEST_WEB)
+            .header("User-Agent", "Wayfinder-OneUI9")
+            .build()
+        val finalUrl = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("GitHub web fallback failed (HTTP ${resp.code})")
+            resp.request.url.toString()
+        }
+        val tag = finalUrl.substringAfter("/releases/tag/", "").substringBefore('?').substringBefore('#').trim()
+        if (tag.isEmpty()) throw IOException("Could not resolve latest release tag")
+
+        // Discover the exact .apk asset from GitHub's expanded_assets fragment (no REST API rate limit).
+        var apkUrl = "https://github.com/$REPO/releases/download/$tag/Wayfinder.apk"
+        var apkName = "Wayfinder.apk"
+        runCatching {
+            val assetsReq = Request.Builder()
+                .url("https://github.com/$REPO/releases/expanded_assets/$tag")
+                .header("User-Agent", "Wayfinder-OneUI9")
+                .build()
+            client.newCall(assetsReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val html = resp.body?.string().orEmpty()
+                    val match = APK_HREF_REGEX.find(html)
+                    if (match != null) {
+                        val rel = match.groupValues[1]
+                        apkUrl = "https://github.com$rel"
+                        apkName = rel.substringAfterLast('/')
+                    }
+                }
+            }
+        }
+        val latestVer = tag.removePrefix("v")
+        return GitHubReleaseInfo(
+            tag = tag,
+            title = "Wayfinder $tag",
+            notes = "",
+            apkName = apkName,
+            apkUrl = apkUrl,
+            apkSizeBytes = 0L,
+            updatedAtMs = System.currentTimeMillis(),
+            htmlUrl = "https://github.com/$REPO/releases/tag/$tag",
+            isNewer = isVersionNewer(latestVer, installedVer),
+        )
+    }
+
     fun checkLatest(context: Context): Result<GitHubReleaseInfo> = runCatching {
+        val installedVer = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "3.7"
         val installedMs = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
         }.getOrDefault(0L)
@@ -87,6 +138,9 @@ object GitHubUpdater {
             .header("User-Agent", "Wayfinder-OneUI9")
             .build()
         client.newCall(req).execute().use { resp ->
+            if (resp.code == 403 || resp.code == 429) {
+                return@runCatching fetchLatestViaWebFallback(installedVer)
+            }
             if (!resp.isSuccessful) throw IOException("GitHub API error (${resp.code})")
             val body = resp.body?.string().orEmpty()
             parseReleaseJson(body, installedMs) ?: throw IOException("No APK asset found in latest release")
@@ -113,6 +167,35 @@ object GitHubUpdater {
             .build()
 
         client.newCall(req).execute().use { resp ->
+            if (resp.code == 403 || resp.code == 429) {
+                val fallbackRelease = fetchLatestViaWebFallback(installedVer)
+                val latestVer = fallbackRelease.tag.removePrefix("v").ifBlank { installedVer }
+                val appIsNewer = isVersionNewer(latestVer, installedVer)
+                val pluginEntries = plugins.map { plugin ->
+                    val pluginNewer = plugin.kind == PluginKind.Bundled && appIsNewer
+                    PluginUpdateEntry(
+                        pluginId = plugin.id,
+                        name = plugin.name,
+                        installedVersion = plugin.version,
+                        latestVersion = latestVer,
+                        updateAvailable = pluginNewer,
+                        release = if (pluginNewer) fallbackRelease else null,
+                        note = if (plugin.kind == PluginKind.Bundled) {
+                            if (pluginNewer) "Updated with Wayfinder v$latestVer" else "Up to date"
+                        } else {
+                            "Up to date"
+                        },
+                    )
+                }
+                return@runCatching UnifiedUpdateReport(
+                    checkedAtMs = System.currentTimeMillis(),
+                    appInstalledVersion = installedVer,
+                    appLatestVersion = latestVer,
+                    appRelease = fallbackRelease,
+                    appUpdateAvailable = appIsNewer,
+                    pluginUpdates = pluginEntries,
+                )
+            }
             if (!resp.isSuccessful) throw IOException("GitHub API error (${resp.code})")
             val body = resp.body?.string().orEmpty()
             val obj = JSONObject(body)

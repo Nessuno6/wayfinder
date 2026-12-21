@@ -5,6 +5,8 @@ package com.droid.wayfinder.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -179,10 +181,30 @@ fun StorageAnalyzerDialog(
                 }
 
                 // View switch capsule chips (One UI 9)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = tab == 0, onClick = { tab = 0 }, shape = OneUiShapes.Capsule, label = { Text("Top Folders") })
-                    FilterChip(selected = tab == 1, onClick = { tab = 1 }, shape = OneUiShapes.Capsule, label = { Text("Largest Files") })
-                    FilterChip(selected = tab == 2, onClick = { tab = 2 }, shape = OneUiShapes.Capsule, label = { Text("Duplicates") })
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        shape = OneUiShapes.Capsule,
+                        label = { Text("Top Folders", maxLines = 1, softWrap = false) },
+                    )
+                    FilterChip(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        shape = OneUiShapes.Capsule,
+                        label = { Text("Largest Files", maxLines = 1, softWrap = false) },
+                    )
+                    FilterChip(
+                        selected = tab == 2,
+                        onClick = { tab = 2 },
+                        shape = OneUiShapes.Capsule,
+                        label = { Text("Duplicates", maxLines = 1, softWrap = false) },
+                    )
                 }
 
                 HorizontalDivider(color = OneUi.colors.divider)

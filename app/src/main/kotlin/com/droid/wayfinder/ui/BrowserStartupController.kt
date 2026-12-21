@@ -170,7 +170,8 @@ internal class BrowserStartupController(private val vm: BrowserViewModel) {
         com.droid.wayfinder.VideoPluginAlias.sync(vm.app, settings.videoPlayerPluginEnabled)
         vm.privilegedAccess.enabled = settings.privilegedEnabled
         vm.refreshMounts()
-        vm.refreshDirectoryIndex()
+        vm.seedDirectoryIndex()
+        vm.refreshSystemIntelligenceDescriptions()
         if (claimedTransfer != null) {
             persist()
             vm.load(tabs[0].id, keepSelection = true)
@@ -273,6 +274,7 @@ internal class BrowserStartupController(private val vm: BrowserViewModel) {
         vm.dropboxCtl.cancelJobs()
         vm.treePinsCtl.cancelJobs()
         vm.directoryIndexCtl.cancelJobs()
+        vm.systemIntelligenceCtl.cancelJobs()
         vm.phoneCtl.unregisterReceiversAndObservers()
     }
 

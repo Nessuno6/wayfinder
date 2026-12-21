@@ -275,21 +275,53 @@ internal class BrowserSelectionAndSearchController(private val vm: BrowserViewMo
         vm.updateTab(id) { it.copy(query = q, searchResults = it.searchResults ?: emptyList(), searching = true) }
         val needle = foldForSearch(q.trim())
         val now = System.currentTimeMillis()
+        val siDescriptions = vm._state.value.systemIntelligenceDescriptions
         searchJob = vm.viewModelScope.launch(Dispatchers.IO) {
             val found = ArrayList<FileEntry>()
+            val foundPaths = HashSet<String>()
             val queue = ArrayDeque<String>().apply { addAll(starts) }
             val seen = HashSet<String>().apply { addAll(starts) }
             var dirs = 0
             var lastPush = 0L
             try {
+                // First query System Intelligence's semantic/OCR/content index for instant rich hits.
+                if (vm._state.value.systemIntelligencePermissionGranted) {
+                    val siHits = com.droid.wayfinder.data.SystemIntelligenceBridge.searchIndexedFiles(
+                        context = vm.app,
+                        query = q,
+                        primaryRoot = vm.primary,
+                        limit = 60,
+                    )
+                    for (hit in siHits) {
+                        if (!isActive) break
+                        val inScope = filter.scope == SearchScope.Everywhere ||
+                            starts.any { FsPath.isWithin(it, hit.path) }
+                        if (!inScope || !foundPaths.add(hit.path)) continue
+                        val stat = runCatching { vm.repo.fs(hit.path).stat(hit.path) }.getOrNull() ?: continue
+                        if (!vm.hidden && stat.isHidden) continue
+                        val enriched = if (stat.subtitle.isNullOrBlank()) stat.copy(subtitle = hit.summary) else stat
+                        if (filter.matches(enriched, now)) found += enriched
+                    }
+                    if (found.isNotEmpty()) {
+                        val snapshot = found.toList()
+                        vm.updateTab(id) { if (it.query == q) it.copy(searchResults = snapshot) else it }
+                        lastPush = System.currentTimeMillis()
+                    }
+                }
                 while (queue.isNotEmpty() && found.size < 5000 && dirs < 200_000 && isActive) {
                     val dir = queue.removeFirst()
                     dirs++
                     val list = try { vm.repo.fs(dir).list(dir) } catch (_: Exception) { continue }
-                    for (e in list) {
+                    for (raw in list) {
                         // Linked folders are not followed (symlink loops would make the walk endless).
-                        if (e.isDir && !e.isLink && (vm.hidden || !e.isHidden) && seen.add(e.path)) queue.add(e.path)
-                        if (GooglebookEcosystem.matchesSearchQuery(e, needle) && filter.matches(e, now)) found += e
+                        if (raw.isDir && !raw.isLink && (vm.hidden || !raw.isHidden) && seen.add(raw.path)) queue.add(raw.path)
+                        if (raw.path in foundPaths) continue
+                        val siSummary = siDescriptions[raw.path]?.summary
+                        val e = if (raw.subtitle.isNullOrBlank() && !siSummary.isNullOrBlank()) raw.copy(subtitle = siSummary) else raw
+                        if (GooglebookEcosystem.matchesSearchQuery(e, needle) && filter.matches(e, now)) {
+                            foundPaths += e.path
+                            found += e
+                        }
                     }
                     val tick = System.currentTimeMillis()
                     if (tick - lastPush > 150) {

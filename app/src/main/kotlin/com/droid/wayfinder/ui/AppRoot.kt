@@ -104,6 +104,9 @@ fun AppRoot(vm: BrowserViewModel) {
     val bluetoothPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         vm.onBluetoothPermissionResult(granted)
     }
+    val systemIntelligencePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        vm.onSystemIntelligencePermissionResult(granted)
+    }
     val drag = remember { DragController() }
     val windowDragId = remember(drag) { System.identityHashCode(drag) }
     val view = LocalView.current
@@ -238,6 +241,7 @@ fun AppRoot(vm: BrowserViewModel) {
                         vm = vm,
                         toasts = toasts,
                         bluetoothPermissionLauncher = bluetoothPermissionLauncher,
+                        systemIntelligencePermissionLauncher = systemIntelligencePermissionLauncher,
                         treeLauncher = treeLauncher,
                         systemTreeLauncher = systemTreeLauncher,
                         accountLauncher = accountLauncher,
@@ -423,6 +427,7 @@ private fun handleUiEvent(
     vm: BrowserViewModel,
     toasts: TransientSnackbarController,
     bluetoothPermissionLauncher: androidx.activity.result.ActivityResultLauncher<String>,
+    systemIntelligencePermissionLauncher: androidx.activity.result.ActivityResultLauncher<String>,
     treeLauncher: androidx.activity.result.ActivityResultLauncher<android.net.Uri?>,
     systemTreeLauncher: androidx.activity.result.ActivityResultLauncher<Intent>,
     accountLauncher: androidx.activity.result.ActivityResultLauncher<Intent>,
@@ -453,6 +458,11 @@ private fun handleUiEvent(
             bluetoothPermissionLauncher.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
         } else {
             vm.onBluetoothPermissionResult(true)
+        }
+        UiEvent.RequestSystemIntelligencePermission -> {
+            systemIntelligencePermissionLauncher.launch(
+                com.droid.wayfinder.data.SystemIntelligenceBridge.PERMISSION_ACCESS_INDEXED_FILES,
+            )
         }
         is UiEvent.Toast -> {
             toasts.show(

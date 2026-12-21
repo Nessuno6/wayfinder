@@ -138,6 +138,16 @@ internal class BrowserDirectoryIndexController(private val vm: BrowserViewModel)
         }.filter { DirectoryIndex.isAllowedForPicker(it.path, pickerMode) }
     }
 
+    /**
+     * Seeds only instant known roots, mounts, virtual folders, and recent locations without running
+     * any background filesystem indexing crawl (indexing is delegated to System Intelligence).
+     */
+    fun seedDirectoryIndex() {
+        val snapshotState = vm._state.value
+        val seeds = seedKnownDirectories(snapshotState)
+        vm._state.update { s -> s.copy(directoryIndex = s.directoryIndex.withEntries(seeds), directoryIndexing = false) }
+    }
+
     /** Seeds known roots/recents immediately and launches a bounded background BFS across local storage roots. */
     fun refreshDirectoryIndex(force: Boolean = true) {
         val snapshotState = vm._state.value

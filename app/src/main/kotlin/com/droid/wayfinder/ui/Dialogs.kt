@@ -728,6 +728,18 @@ private fun PropertiesDialog(d: Dialog.Properties, s: AppState, onDismiss: () ->
                             val shownPath = if (FsPath.isDoc(e[0].path) || FsPath.isPhone(e[0].path)) s.displayPath(e[0].path, "/") else e[0].path
                             val pathLabel = stringResource(R.string.properties_path_label)
                             Row2(pathLabel, shownPath, mono = true) { onCopy(shownPath, pathLabel) }
+                            s.systemIntelligenceDescriptions[e[0].path]?.let { siDesc ->
+                                PropertiesSectionHeader("System Intelligence")
+                                Row2("Description", siDesc.summary) { onCopy(siDesc.summary, "Description") }
+                                if (siDesc.people.isNotEmpty()) {
+                                    val peopleText = siDesc.people.joinToString(", ")
+                                    Row2("People", peopleText) { onCopy(peopleText, "People") }
+                                }
+                                if (siDesc.bodyText.isNotBlank()) {
+                                    val snippet = siDesc.bodyText.take(500)
+                                    Row2("Indexed text", snippet) { onCopy(snippet, "Indexed text") }
+                                }
+                            }
                         }
                         d.posix?.let { p ->
                             PropertiesSectionHeader(stringResource(R.string.properties_posix_section))

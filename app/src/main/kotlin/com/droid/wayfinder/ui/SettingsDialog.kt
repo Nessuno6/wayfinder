@@ -435,6 +435,68 @@ private fun IntegrationsSettingsContent(vm: BrowserViewModel, s: AppState) {
         color = cs.onSurfaceVariant,
     )
 
+    // 0. System Intelligence (File Descriptions & Semantic Search)
+    SettingsCard(
+        title = "System Intelligence",
+        subtitle = when {
+            !s.systemIntelligenceInstalled ->
+                "Companion app not installed · Install System Intelligence for file descriptions and semantic search"
+            !s.systemIntelligencePermissionGranted ->
+                "Permission needed to read indexed file descriptions from System Intelligence"
+            s.systemIntelligenceAccessLocked ->
+                "Permission granted · Approve Wayfinder inside System Intelligence to enable file descriptions"
+            else -> {
+                val descCount = s.systemIntelligenceDescriptions.size
+                "Connected · $descCount file descriptions loaded (${s.systemIntelligenceTotalItems} indexed items)"
+            }
+        },
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when {
+                !s.systemIntelligenceInstalled -> Unit
+                !s.systemIntelligencePermissionGranted -> {
+                    OutlinedButton(
+                        onClick = { vm.requestSystemIntelligencePermission() },
+                        modifier = btnMod,
+                    ) {
+                        Text("Grant permission")
+                    }
+                }
+                s.systemIntelligenceAccessLocked -> {
+                    OutlinedButton(
+                        onClick = { vm.openSystemIntelligenceApp() },
+                        modifier = btnMod,
+                    ) {
+                        Text("Open System Intelligence")
+                    }
+                    OutlinedButton(
+                        onClick = { vm.refreshSystemIntelligenceDescriptions(notifyIfLocked = true) },
+                        modifier = btnMod,
+                    ) {
+                        Text("Retry")
+                    }
+                }
+                else -> {
+                    OutlinedButton(
+                        onClick = { vm.refreshSystemIntelligenceDescriptions(notifyIfLocked = true) },
+                        modifier = btnMod,
+                    ) {
+                        Text("Refresh descriptions")
+                    }
+                    OutlinedButton(
+                        onClick = { vm.openSystemIntelligenceApp() },
+                        modifier = btnMod,
+                    ) {
+                        Text("Open System Intelligence")
+                    }
+                }
+            }
+        }
+    }
+
     // 1. Google Drive
     SettingsCard {
         val driveSub = if (s.driveAccounts.isEmpty()) {

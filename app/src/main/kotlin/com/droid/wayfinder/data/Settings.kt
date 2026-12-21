@@ -235,6 +235,11 @@ class Settings(context: Context) {
     var handoffEnabled: Boolean
         get() = p.getBoolean("handoffEnabled", true)
         set(v) = p.edit().putBoolean("handoffEnabled", v).apply()
+
+    /** Whether Wayfinder has already auto-prompted for the System Intelligence runtime permission. */
+    var promptedSystemIntelligencePermission: Boolean
+        get() = p.getBoolean("promptedSystemIntelligencePermission", false)
+        set(v) = p.edit().putBoolean("promptedSystemIntelligencePermission", v).apply()
 }
 
 fun normalizeColumnOrder(order: List<SortKey>): List<SortKey> {

@@ -118,9 +118,16 @@ fun PreviewPane(vm: BrowserViewModel, s: AppState, modifier: Modifier) {
                 1 -> {
                     val e = sel[0]
                     Preview(null, e.name, e.kind.label, e, vm)
+                    val siDesc = s.systemIntelligenceDescriptions[e.path]
                     Fact("Type", e.typeLabel)
                     if (e.isEncrypted) Fact(stringResource(R.string.preview_encryption_label), stringResource(R.string.archive_password_protected))
-                    e.subtitle?.takeIf { it.isNotBlank() }?.let { Fact("Summary", it) }
+                    (siDesc?.summary ?: e.subtitle)?.takeIf { it.isNotBlank() }?.let { Fact("Description", it) }
+                    if (siDesc != null && siDesc.people.isNotEmpty()) {
+                        Fact("People", siDesc.people.joinToString(", "))
+                    }
+                    if (siDesc != null && siDesc.bodyText.isNotBlank()) {
+                        Fact("Indexed text", siDesc.bodyText.take(360))
+                    }
                     if (!e.isDir) Fact("Size", formatSize(e.size))
                     Fact("Modified", formatDateFull(e.modified))
                     Fact("Location", s.displayPath(FsPath.parent(e.path) ?: e.path, " / "))

@@ -125,6 +125,7 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     internal val columnPrefsCtl = BrowserColumnPrefsController(this)
     internal val treePinsCtl = BrowserTreeAndPinsController(this)
     internal val directoryIndexCtl = BrowserDirectoryIndexController(this)
+    internal val systemIntelligenceCtl = BrowserSystemIntelligenceController(this)
     internal val addressCtl = BrowserAddressController(this)
     internal val fileOpsCtl = BrowserFileOpsController(this)
     internal val shareDropCtl = BrowserShareAndDropController(this)
@@ -387,6 +388,12 @@ class BrowserViewModel(internal val app: Application, internal val handle: Saved
     internal fun allKnownRootPaths(s: AppState = _state.value): List<String> = directoryIndexCtl.allKnownRootPaths(s)
     internal fun isWithinKnownRoots(path: String, knownRoots: Collection<String>): Boolean = directoryIndexCtl.isWithinKnownRoots(path, knownRoots)
     fun refreshDirectoryIndex(force: Boolean = true) = directoryIndexCtl.refreshDirectoryIndex(force)
+    fun seedDirectoryIndex() = directoryIndexCtl.seedDirectoryIndex()
+    fun requestSystemIntelligencePermission() = systemIntelligenceCtl.requestPermission()
+    fun onSystemIntelligencePermissionResult(granted: Boolean) = systemIntelligenceCtl.onPermissionResult(granted)
+    fun refreshSystemIntelligenceDescriptions(notifyIfLocked: Boolean = false) =
+        systemIntelligenceCtl.refreshDescriptions(notifyIfLocked)
+    fun openSystemIntelligenceApp() = systemIntelligenceCtl.openCompanionApp()
     fun onAddressInputChanged(input: String) = directoryIndexCtl.onAddressInputChanged(input)
     fun submitAddressInput(rawInput: String, suggestionPath: String?, userPickedSuggestion: Boolean) =
         addressCtl.submitAddressInput(rawInput, suggestionPath, userPickedSuggestion)

@@ -1156,6 +1156,16 @@ private fun PhoneFileRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val siDesc = s.systemIntelligenceDescriptions[entry.path]?.summary ?: entry.subtitle
+            if (!siDesc.isNullOrBlank()) {
+                Text(
+                    text = siDesc,
+                    style = OneUi.type.caption,
+                    color = oneUi.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val meta = buildString {
                 if (parentDisplay.isNotEmpty()) append(parentDisplay)
                 val dt = formatDate(entry.modified)
@@ -1168,7 +1178,7 @@ private fun PhoneFileRow(
                 Text(
                     text = meta,
                     style = OneUi.type.caption,
-                    color = oneUi.onSurfaceVariant,
+                    color = oneUi.onSurfaceTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

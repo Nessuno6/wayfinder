@@ -415,7 +415,8 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
         }
         if (t.path == FsPath.RECENTS_ROOT || t.path == FsPath.HOME_ROOT) invalidateRecentsCache()
         if (vm._state.value.sidebarVisibility.phone) vm.refreshPhoneStatus()
-        vm.refreshDirectoryIndex()
+        vm.seedDirectoryIndex()
+        vm.refreshSystemIntelligenceDescriptions()
         load(t.id, keepSelection = true)
         vm._state.update { s -> s.copy(tree = s.tree.copy(children = s.tree.children.filterKeys { k -> k in s.tree.expanded })) }
         vm._state.value.tree.expanded.forEach { vm.ensureChildren(it, force = true) }
@@ -430,7 +431,8 @@ internal class BrowserLoaderController(private val vm: BrowserViewModel) {
             }
             vm.refreshPhoneStatus()
         }
-        vm.refreshDirectoryIndex(force = false)
+        vm.seedDirectoryIndex()
+        vm.refreshSystemIntelligenceDescriptions()
         val s = vm._state.value
         s.tabs.filter { it.id != s.activeId && (!s.dualPane || it.id != s.secondary?.id) }.forEach {
             loadJobs.remove(it.id)?.cancel()

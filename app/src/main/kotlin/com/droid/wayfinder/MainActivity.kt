@@ -77,9 +77,7 @@ class MainActivity : ComponentActivity() {
             this,
             !isPickerActivityIntent(intent) && hasAccess() && com.droid.wayfinder.data.Settings(applicationContext).handoffEnabled,
         )
-        if (hasAccess()) {
-            com.droid.wayfinder.data.ThumbnailIndexJobService.scheduleOvernight(applicationContext)
-        }
+        com.droid.wayfinder.data.MediaThumbnailCache.cancelLegacyIndexJob(applicationContext)
         // Video frame decoding for thumbnails and Quick Look.
         runCatching {
             coil3.SingletonImageLoader.setSafe { ctx ->
@@ -158,6 +156,7 @@ class MainActivity : ComponentActivity() {
                         }
                         if (hasAccessOverride == null) {
                             vm.maybeShowDefaultHandlerPrompt()
+                            vm.systemIntelligenceCtl.maybePromptOnStartup()
                         }
                     }
                     AppRoot(vm)

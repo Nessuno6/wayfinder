@@ -126,7 +126,7 @@ internal class BrowserPhoneDeviceController(private val vm: BrowserViewModel) {
                         if (vm._state.value.sidebarVisibility.phone) {
                             refreshPhoneStatus(stagedRetry = true)
                         }
-                        vm.refreshDirectoryIndex()
+                        vm.seedDirectoryIndex()
                     }
                 }
                 sm?.registerStorageVolumeCallback(ContextCompat.getMainExecutor(app), cb)

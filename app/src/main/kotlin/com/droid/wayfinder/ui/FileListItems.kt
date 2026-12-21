@@ -249,7 +249,10 @@ internal fun EntryRow(vm: BrowserViewModel, s: AppState, tab: TabState, e: FileE
     val dropHover = drag.active && drag.hover == e.path
     val cut = s.clipboard?.cut == true && e.path in s.clipboard.paths
     val tracker = remember(rb, e.path) { RowHandleTracker(rb, e.path) }
-    val sub = e.subtitle ?: if (tab.searchResults != null || (FsPath.isCollection(tab.path) && tab.path != FsPath.RECENTS_ROOT)) FsPath.parent(e.path) else null
+    val siDesc = s.systemIntelligenceDescriptions[e.path]?.summary
+    val sub = e.subtitle
+        ?: siDesc
+        ?: if (tab.searchResults != null || (FsPath.isCollection(tab.path) && tab.path != FsPath.RECENTS_ROOT)) FsPath.parent(e.path) else null
     LaunchedEffect(tracker, sub == null) { if (sub == null) tracker.onSub(null) }
     val bg = when {
         dropHover -> cs.primaryContainer

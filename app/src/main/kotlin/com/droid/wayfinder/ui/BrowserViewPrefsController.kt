@@ -101,7 +101,7 @@ internal class BrowserViewPrefsController(private val vm: BrowserViewModel) {
         val wasEditing = vm._state.value.addressEditing
         if (!on) vm.cancelAddressAutocomplete()
         vm._state.update { it.copy(addressEditing = on, addressTabCompletable = if (on) it.addressTabCompletable else false) }
-        if (on && !wasEditing) vm.refreshDirectoryIndex(force = false)
+        if (on && !wasEditing) vm.seedDirectoryIndex()
     }
 
     fun setAddressTabCompletable(completable: Boolean) {

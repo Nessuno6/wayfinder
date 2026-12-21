@@ -151,6 +151,8 @@ sealed interface UiEvent {
     data object OpenSystemPhoneFiles : UiEvent
     /** Request Android 12+ BLUETOOTH_CONNECT runtime permission for wireless phone detection. */
     data object RequestBluetoothPermission : UiEvent
+    /** Request companion System Intelligence ACCESS_INDEXED_FILES runtime permission. */
+    data object RequestSystemIntelligencePermission : UiEvent
     /** Picker mode: return these local files (already downloaded if remote) to the calling app. */
     data class PickResult(val paths: List<String>) : UiEvent
     /** Folder picker mode (ACTION_OPEN_DOCUMENT_TREE): return the selected directory tree URI to the calling app. */
@@ -314,6 +316,16 @@ data class AppState(
     val updateReport: com.droid.wayfinder.data.UnifiedUpdateReport? = null,
     /** Last update check error message, if any. */
     val updateError: String? = null,
+    /** True when the companion System Intelligence app is installed on this device. */
+    val systemIntelligenceInstalled: Boolean = false,
+    /** True when Wayfinder holds `com.nessuno6.systemintelligence.permission.ACCESS_INDEXED_FILES`. */
+    val systemIntelligencePermissionGranted: Boolean = false,
+    /** True when permission is granted but System Intelligence's Zero-Trust lock/allowlist blocks queries. */
+    val systemIntelligenceAccessLocked: Boolean = false,
+    /** Total items reported by System Intelligence's index. */
+    val systemIntelligenceTotalItems: Int = 0,
+    /** Samsung My Files–style file descriptions keyed by normalized absolute local file path. */
+    val systemIntelligenceDescriptions: Map<String, com.droid.wayfinder.data.IndexedFileDescription> = emptyMap(),
 ) {
     /** Tabs currently rendered in the tab strip (excludes [detachedTabId] while torn off mid-drag). */
     val visibleTabs: List<TabState>

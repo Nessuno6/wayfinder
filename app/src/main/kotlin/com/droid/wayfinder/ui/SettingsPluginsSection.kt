@@ -90,11 +90,15 @@ fun SoftwareUpdateCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Wayfinder & Plugins", style = OneUi.type.listPrimary, fontWeight = FontWeight.SemiBold)
                     val summary = when {
-                        s.checkingUpdates -> "Checking GitHub Releases for app & plugin updates…"
+                        s.checkingUpdates -> "Checking GitHub Releases…"
                         s.updateError != null -> "Check failed: ${s.updateError}"
-                        report == null -> "Installed v$installedVer · Tap to check main app and plugins"
-                        report.totalUpdatesAvailable > 0 ->
-                            "${report.totalUpdatesAvailable} update(s) available · Latest v${report.appLatestVersion}"
+                        report == null -> "Installed v$installedVer · Tap to check for updates"
+                        report.appUpdateAvailable && report.externalUpdatesAvailable > 0 ->
+                            "Wayfinder v${report.appLatestVersion} + ${report.externalUpdatesAvailable} external plugin update(s)"
+                        report.appUpdateAvailable ->
+                            "Wayfinder v${report.appLatestVersion} available (includes built-in plugins)"
+                        report.externalUpdatesAvailable > 0 ->
+                            "${report.externalUpdatesAvailable} external plugin update(s) available"
                         else -> "All up to date (v${report.appInstalledVersion}) · Checked ${formatDate(report.checkedAtMs)}"
                     }
                     Text(
@@ -125,21 +129,21 @@ fun SoftwareUpdateCard(
 
             if (report != null) {
                 HorizontalDivider(color = oneUi.divider)
-                // Main App Row
+                // Main App Row (bundled plugins update together with Wayfinder)
                 UpdateStatusRow(
-                    title = "Wayfinder (Main App)",
+                    title = "Wayfinder",
                     subtitle = if (report.appUpdateAvailable) {
-                        "v${report.appInstalledVersion} → v${report.appLatestVersion}"
+                        "v${report.appInstalledVersion} → v${report.appLatestVersion} · Includes built-in plugins"
                     } else {
-                        "v${report.appInstalledVersion} · Up to date"
+                        "v${report.appInstalledVersion} · Up to date (built-in plugins included)"
                     },
                     updateAvailable = report.appUpdateAvailable,
                     onUpdate = report.appRelease?.takeIf { report.appUpdateAvailable }?.let { rel ->
                         { vm.downloadAndInstallUpdate(rel) }
                     },
                 )
-                // Per-Plugin Rows
-                report.pluginUpdates.forEach { p ->
+                // Only show separate update rows for standalone external plugin APKs
+                report.externalPluginUpdates.forEach { p ->
                     HorizontalDivider(color = oneUi.divider)
                     UpdateStatusRow(
                         title = p.name,
@@ -262,7 +266,7 @@ private fun PluginRow(
         else -> OneUiIcons.Settings
     }
 
-    val updateEntry = s.updateReport?.pluginUpdates?.firstOrNull { it.pluginId == plugin.id }
+    val updateEntry = s.updateReport?.pluginUpdates?.firstOrNull { it.pluginId == plugin.id && !it.isBundled }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),

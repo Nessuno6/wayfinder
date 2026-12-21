@@ -8,6 +8,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -81,6 +83,7 @@ import com.droid.wayfinder.data.selectionToolbarState
 import com.droid.wayfinder.ui.theme.OneUi
 import com.droid.wayfinder.ui.theme.OneUiDimens
 import com.droid.wayfinder.ui.theme.OneUiShapes
+import com.droid.wayfinder.ui.theme.recoilClickable
 import com.droid.wayfinder.ui.theme.rememberDevicePopupShape
 
 private enum class PhoneTab(
@@ -303,27 +306,52 @@ fun PhoneShell(
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(bottom = OneUiDimens.BottomNavOffset, start = 16.dp, end = 16.dp),
         ) {
-            if (selectionActions.showToolbarActions) {
-                PhoneSelectionGlassPill(
-                    vm = vm,
-                    count = selectedEntries.size,
-                    actions = selectionActions,
-                )
-            } else {
-                PhoneFloatingNavPill(
-                    activeTab = phoneTab,
-                    onSelect = { selected ->
-                        phoneTab = selected
-                        when (selected) {
-                            PhoneTab.Home -> if (tab.path != FsPath.HOME_ROOT) vm.navigate(FsPath.HOME_ROOT)
-                            PhoneTab.Browse -> if (tab.path != FsPath.HOME_ROOT && tab.path != FsPath.RECENTS_ROOT) {
-                                vm.navigate(FsPath.HOME_ROOT)
+            androidx.compose.animation.AnimatedContent(
+                targetState = selectionActions.showToolbarActions,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
+                        androidx.compose.animation.scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = androidx.compose.animation.core.tween(220),
+                        ) +
+                        androidx.compose.animation.slideInVertically(
+                            animationSpec = androidx.compose.animation.core.tween(220),
+                        ) { it / 3 })
+                        .togetherWith(
+                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) +
+                                androidx.compose.animation.scaleOut(
+                                    targetScale = 0.92f,
+                                    animationSpec = androidx.compose.animation.core.tween(150),
+                                ) +
+                                androidx.compose.animation.slideOutVertically(
+                                    animationSpec = androidx.compose.animation.core.tween(150),
+                                ) { it / 3 },
+                        )
+                },
+                label = "bottomGlassPillSwitch",
+            ) { showSelection ->
+                if (showSelection) {
+                    PhoneSelectionGlassPill(
+                        vm = vm,
+                        count = selectedEntries.size,
+                        actions = selectionActions,
+                    )
+                } else {
+                    PhoneFloatingNavPill(
+                        activeTab = phoneTab,
+                        onSelect = { selected ->
+                            phoneTab = selected
+                            when (selected) {
+                                PhoneTab.Home -> if (tab.path != FsPath.HOME_ROOT) vm.navigate(FsPath.HOME_ROOT)
+                                PhoneTab.Browse -> if (tab.path != FsPath.HOME_ROOT && tab.path != FsPath.RECENTS_ROOT) {
+                                    vm.navigate(FsPath.HOME_ROOT)
+                                }
+                                PhoneTab.Recent -> if (tab.path != FsPath.RECENTS_ROOT) vm.navigate(FsPath.RECENTS_ROOT)
+                                PhoneTab.Tools -> Unit
                             }
-                            PhoneTab.Recent -> if (tab.path != FsPath.RECENTS_ROOT) vm.navigate(FsPath.RECENTS_ROOT)
-                            PhoneTab.Tools -> Unit
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
     }
@@ -1217,7 +1245,8 @@ private fun PhonePillChip(
 
 /**
  * Exact Samsung One UI 9 Floating Glass Bottom Navigation Capsule (`06-navigation.md` §1):
- * 56dp tall, 4dp inner padding, 48dp tall inner selected capsule, 24dp icons, 10sp labels.
+ * 56dp tall, 4dp inner padding, 48dp tall inner selected capsule, 24dp icons, 10sp labels,
+ * with One UI 9 recoil press, capsule selection pulse, and per-tab semantic icon animations.
  */
 @Composable
 private fun PhoneFloatingNavPill(
@@ -1226,6 +1255,18 @@ private fun PhoneFloatingNavPill(
 ) {
     val oneUi = OneUi.colors
     val elevation = if (oneUi.isDark) 0.dp else OneUiDimens.ElevationMd
+    val selectedIndex = PhoneTab.entries.indexOf(activeTab).coerceAtLeast(0)
+    val prevIndexRef = remember { androidx.compose.runtime.mutableIntStateOf(selectedIndex) }
+    val travelDirRef = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val switchTick = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex != prevIndexRef.intValue) {
+            travelDirRef.floatValue = if (selectedIndex > prevIndexRef.intValue) 1f else -1f
+            prevIndexRef.intValue = selectedIndex
+            switchTick.intValue++
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -1241,32 +1282,117 @@ private fun PhoneFloatingNavPill(
     ) {
         PhoneTab.entries.forEach { item ->
             val selected = item == activeTab
+            val pulse = remember { androidx.compose.animation.core.Animatable(0f) }
+            val iconAnim = remember { androidx.compose.animation.core.Animatable(1f) }
+            val itemDir = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+            val contentColor by androidx.compose.animation.animateColorAsState(
+                targetValue = if (selected) oneUi.onSurface else oneUi.onSurfaceVariant,
+                animationSpec = androidx.compose.animation.core.tween(220),
+                label = "navItemColor",
+            )
+
+            LaunchedEffect(selected) {
+                if (selected) {
+                    pulse.snapTo(1f)
+                    pulse.animateTo(
+                        0f,
+                        androidx.compose.animation.core.tween(
+                            durationMillis = 320,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                        ),
+                    )
+                }
+            }
+            LaunchedEffect(switchTick.intValue) {
+                if (selected && switchTick.intValue > 0) {
+                    itemDir.floatValue = travelDirRef.floatValue
+                    iconAnim.snapTo(0f)
+                    iconAnim.animateTo(
+                        1f,
+                        androidx.compose.animation.core.tween(
+                            durationMillis = 360,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                        ),
+                    )
+                } else if (!selected) {
+                    iconAnim.snapTo(1f)
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .height(48.dp)
                     .widthIn(min = 66.dp, max = 96.dp)
-                    .clip(OneUiShapes.Capsule)
-                    .background(if (selected) oneUi.selectedCapsule else Color.Transparent)
-                    .clickable { onSelect(item) }
-                    .padding(horizontal = 10.dp),
+                    .recoilClickable(
+                        kind = com.droid.wayfinder.ui.theme.RecoilKind.Button,
+                        shape = OneUiShapes.Capsule,
+                    ) { onSelect(item) },
                 contentAlignment = Alignment.Center,
             ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                val s = 1f - 0.045f * pulse.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .clip(OneUiShapes.Capsule)
+                            .background(
+                                oneUi.selectedCapsule.copy(
+                                    alpha = (oneUi.selectedCapsule.alpha * (1f + 1.4f * pulse.value)).coerceAtMost(0.45f),
+                                ),
+                            ),
+                    )
+                }
                 Column(
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     OneUiIcon(
                         resId = item.iconRes,
                         contentDescription = item.label,
-                        modifier = Modifier.size(22.dp),
-                        tint = if (selected) oneUi.onSurface else oneUi.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                val t = iconAnim.value
+                                if (t >= 0.999f) return@graphicsLayer
+                                val clamped = t.coerceIn(0f, 1f)
+                                val arch = kotlin.math.sin(clamped * kotlin.math.PI.toFloat())
+                                when (item) {
+                                    PhoneTab.Home -> {
+                                        val s = 0.86f + 0.14f * clamped + 0.08f * arch
+                                        scaleX = s
+                                        scaleY = s
+                                        translationY = -2.5.dp.toPx() * arch
+                                    }
+                                    PhoneTab.Browse -> {
+                                        translationX = -itemDir.floatValue * 3.5.dp.toPx() * (1f - clamped)
+                                        val s = 0.90f + 0.10f * clamped
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                    PhoneTab.Recent -> {
+                                        rotationZ = -14f * arch
+                                        val s = 1f + 0.06f * arch
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                    PhoneTab.Tools -> {
+                                        rotationZ = -60f * (1f - clamped)
+                                    }
+                                }
+                            },
+                        tint = contentColor,
                     )
                     Text(
                         text = item.label,
                         style = OneUi.type.navLabel.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         ),
-                        color = if (selected) oneUi.onSurface else oneUi.onSurfaceVariant,
+                        color = contentColor,
                         maxLines = 1,
                     )
                 }

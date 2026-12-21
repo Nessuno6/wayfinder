@@ -28,6 +28,7 @@ data class PluginUpdateEntry(
     val installedVersion: String,
     val latestVersion: String,
     val updateAvailable: Boolean,
+    val isBundled: Boolean = false,
     val release: GitHubReleaseInfo? = null,
     val note: String? = null,
 )
@@ -40,8 +41,16 @@ data class UnifiedUpdateReport(
     val appUpdateAvailable: Boolean,
     val pluginUpdates: List<PluginUpdateEntry>,
 ) {
+    /** Standalone external plugin APKs that have their own independent update lifecycle. */
+    val externalPluginUpdates: List<PluginUpdateEntry>
+        get() = pluginUpdates.filter { !it.isBundled }
+
+    val externalUpdatesAvailable: Int
+        get() = externalPluginUpdates.count { it.updateAvailable }
+
+    /** Counts only actual downloadable updates (main app + any standalone external plugin updates). */
     val totalUpdatesAvailable: Int
-        get() = (if (appUpdateAvailable) 1 else 0) + pluginUpdates.count { it.updateAvailable }
+        get() = (if (appUpdateAvailable) 1 else 0) + externalUpdatesAvailable
 }
 
 /**

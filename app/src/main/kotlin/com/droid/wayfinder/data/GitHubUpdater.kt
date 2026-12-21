@@ -172,16 +172,17 @@ object GitHubUpdater {
                 val latestVer = fallbackRelease.tag.removePrefix("v").ifBlank { installedVer }
                 val appIsNewer = isVersionNewer(latestVer, installedVer)
                 val pluginEntries = plugins.map { plugin ->
-                    val pluginNewer = plugin.kind == PluginKind.Bundled && appIsNewer
+                    val bundled = plugin.kind == PluginKind.Bundled
                     PluginUpdateEntry(
                         pluginId = plugin.id,
                         name = plugin.name,
                         installedVersion = plugin.version,
                         latestVersion = latestVer,
-                        updateAvailable = pluginNewer,
-                        release = if (pluginNewer) fallbackRelease else null,
-                        note = if (plugin.kind == PluginKind.Bundled) {
-                            if (pluginNewer) "Updated with Wayfinder v$latestVer" else "Up to date"
+                        updateAvailable = false,
+                        isBundled = bundled,
+                        release = null,
+                        note = if (bundled) {
+                            if (appIsNewer) "Included in Wayfinder v$latestVer" else "Up to date"
                         } else {
                             "Up to date"
                         },
@@ -228,20 +229,18 @@ object GitHubUpdater {
                         }
                     }
                 }
-                val pluginNewer = if (plugin.kind == PluginKind.Bundled) {
-                    appIsNewer
-                } else {
-                    pluginRelease != null && isVersionNewer(latestVer, plugin.version)
-                }
+                val bundled = plugin.kind == PluginKind.Bundled
+                val pluginNewer = !bundled && pluginRelease != null && isVersionNewer(latestVer, plugin.version)
                 PluginUpdateEntry(
                     pluginId = plugin.id,
                     name = plugin.name,
                     installedVersion = plugin.version,
                     latestVersion = latestVer,
                     updateAvailable = pluginNewer,
-                    release = pluginRelease ?: if (pluginNewer) appRelease else null,
-                    note = if (plugin.kind == PluginKind.Bundled) {
-                        if (pluginNewer) "Updated with Wayfinder v$latestVer" else "Up to date"
+                    isBundled = bundled,
+                    release = if (pluginNewer) pluginRelease else null,
+                    note = if (bundled) {
+                        if (appIsNewer) "Included in Wayfinder v$latestVer" else "Up to date"
                     } else {
                         if (pluginNewer) "Update available (v$latestVer)" else "Up to date"
                     },
